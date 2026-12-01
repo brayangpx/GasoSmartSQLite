@@ -4,11 +4,16 @@ import com.example.gazosmart.model.EvaluacionServicio
 import com.example.gazosmart.model.Gasolinera
 import com.example.gazosmart.model.ReporteSaturacion
 
-fun precioCombustible(g: Gasolinera, combustible: String): Double? = when (combustible) {
-    "Regular" -> g.precioRegular
-    "Premium" -> g.precioPremium
-    "Diésel" -> g.precioDiesel
-    else -> null
+fun precioCombustible(g: Gasolinera, combustible: String): Double? {
+    if (g.preciosPorConfirmar.isNotEmpty() && combustible in g.preciosPorConfirmar.split(", ")) {
+        return null
+    }
+    return when (combustible) {
+        "Regular" -> g.precioRegular
+        "Premium" -> g.precioPremium
+        "Diésel" -> g.precioDiesel
+        else -> null
+    }
 }
 
 data class EstadisticasPrecios(
@@ -19,14 +24,9 @@ data class EstadisticasPrecios(
     val masCaras: List<Gasolinera>
 )
 
-fun estadisticasPrecios(lista: Array<Gasolinera?>, total: Int, combustible: String): EstadisticasPrecios? {
-    val validas = mutableListOf<Pair<Gasolinera, Double>>()
-    for (i in 0 until total) {
-        val g = lista[i]
-        if (g != null && g.activa) {
-            val p = precioCombustible(g, combustible)
-            if (p != null) validas.add(Pair(g, p))
-        }
+fun estadisticasPrecios(lista: List<Gasolinera>, combustible: String): EstadisticasPrecios? {
+    val validas = lista.filter { it.activa }.mapNotNull { gasolinera ->
+        precioCombustible(gasolinera, combustible)?.let { gasolinera to it }
     }
     if (validas.isEmpty()) return null
     val minimo = validas.minOf { it.second }
@@ -40,48 +40,17 @@ fun estadisticasPrecios(lista: Array<Gasolinera?>, total: Int, combustible: Stri
 
 fun promedioEvaluacion(e: EvaluacionServicio): Double = (e.atencion + e.limpieza + e.rapidez) / 3.0
 
-fun promedioServicio(id: Int, lista: Array<EvaluacionServicio?>, total: Int): Double? {
-    var suma = 0.0
-    var cantidad = 0
-    for (i in 0 until total) {
-        val e = lista[i]
-        if (e != null && e.gasolineraID == id) {
-            suma += promedioEvaluacion(e)
-            cantidad++
-        }
-    }
-    return if (cantidad == 0) null else suma / cantidad
-}
-
-fun promedioAtencion(id: Int, lista: Array<EvaluacionServicio?>, total: Int): Double? {
-    var suma = 0.0
-    var cantidad = 0
-    for (i in 0 until total) {
-        val e = lista[i]
-        if (e != null && e.gasolineraID == id) {
-            suma += e.atencion
-            cantidad++
-        }
-    }
-    return if (cantidad == 0) null else suma / cantidad
-}
-
 fun mejorEvaluadas(
-    gasolineras: Array<Gasolinera?>,
-    totalGasolineras: Int,
-    evaluaciones: Array<EvaluacionServicio?>,
-    totalEvaluaciones: Int
+    gasolineras: List<Gasolinera>,
+    evaluaciones: List<EvaluacionServicio>
 ): List<Gasolinera> {
-    val notas = mutableListOf<Pair<Gasolinera, Double>>()
-    for (i in 0 until totalGasolineras) {
-        val g = gasolineras[i]
-        if (g != null && g.activa) {
-            val promedio = promedioServicio(g.id, evaluaciones, totalEvaluaciones)
-            if (promedio != null) notas.add(Pair(g, promedio))
+    val porGasolinera = evaluaciones.groupBy { it.gasolineraID }
+    val notas = gasolineras.filter { it.activa }.mapNotNull { gasolinera ->
+        porGasolinera[gasolinera.id]?.let { notas ->
+            gasolinera to notas.map(::promedioEvaluacion).average()
         }
     }
-    if (notas.isEmpty()) return emptyList()
-    val maxima = notas.maxOf { it.second }
+    val maxima = notas.maxOfOrNull { it.second } ?: return emptyList()
     return notas.filter { it.second == maxima }.map { it.first }
 }
 
@@ -98,101 +67,100 @@ data class ResultadoCosto(
 )
 
 fun compararCostos(
-    lista: Array<Gasolinera?>,
-    total: Int,
+    lista: List<Gasolinera>,
     combustible: String,
     litros: Double,
     rendimiento: Double
 ): List<ResultadoCosto> {
-    if (litros <= 0 || rendimiento <= 0) return emptyList()
+    if (!litros.isFinite() || litros <= 0 || !rendimiento.isFinite() || rendimiento <= 0) {
+        return emptyList()
+    }
+
     val resultados = mutableListOf<ResultadoCosto>()
-    for (i in 0 until total) {
-        val g = lista[i]
-        if (g != null && g.activa) {
-            val precio = precioCombustible(g, combustible)
-            if (precio != null) {
-                val carga = costoCarga(litros, precio)
-                val extra = costoExtraDesvio(g.distanciaDesvioIdaKm, rendimiento, precio)
-                resultados.add(ResultadoCosto(g, carga, extra, carga + extra))
-            }
-        }
+    for (gasolinera in lista) {
+        if (!gasolinera.activa) continue
+        val precio = precioCombustible(gasolinera, combustible) ?: continue
+        val desvio = gasolinera.distanciaDesvioIdaKm ?: continue
+        val carga = costoCarga(litros, precio)
+        val extra = costoExtraDesvio(desvio, rendimiento, precio)
+        resultados.add(ResultadoCosto(gasolinera, carga, extra, carga + extra))
     }
     return resultados.sortedBy { it.total }
 }
 
-fun ultimoReporteGasolinera(id: Int, lista: Array<ReporteSaturacion?>, total: Int): ReporteSaturacion? {
-    var ultimo: ReporteSaturacion? = null
-    for (i in 0 until total) {
-        val r = lista[i]
-        if (r != null && r.gasolineraID == id &&
-            (ultimo == null || r.fechaHora >= ultimo.fechaHora)) ultimo = r
+fun ultimosReportes(reportes: List<ReporteSaturacion>): Map<Int, ReporteSaturacion> {
+    val ultimos = mutableMapOf<Int, ReporteSaturacion>()
+    for (reporte in reportes) {
+        val anterior = ultimos[reporte.gasolineraID]
+        if (anterior == null || reporte.fechaHora >= anterior.fechaHora) {
+            ultimos[reporte.gasolineraID] = reporte
+        }
     }
-    return ultimo
+    return ultimos
 }
 
 data class Recomendacion(val gasolineras: List<Gasolinera>, val explicacion: String)
 
 fun obtenerRecomendacion(
-    lista: Array<Gasolinera?>,
-    total: Int,
-    evaluaciones: Array<EvaluacionServicio?>,
-    totalEvaluaciones: Int,
-    reportes: Array<ReporteSaturacion?>,
-    totalReportes: Int,
+    lista: List<Gasolinera>,
+    evaluaciones: List<EvaluacionServicio>,
+    reportes: List<ReporteSaturacion>,
     criterio: String,
     combustible: String,
     litros: Double,
     rendimiento: Double
 ): Recomendacion? {
-    val candidatas = mutableListOf<Gasolinera>()
-    for (i in 0 until total) {
-        val g = lista[i]
-        if (g != null && g.activa && precioCombustible(g, combustible) != null) candidatas.add(g)
-    }
+    val candidatas = lista.filter { it.activa && precioCombustible(it, combustible) != null }
     if (candidatas.isEmpty()) return null
-    when (criterio) {
+
+    return when (criterio) {
         "Menor precio" -> {
-            val minimo = candidatas.mapNotNull { precioCombustible(it, combustible) }.minOrNull() ?: return null
-            return Recomendacion(candidatas.filter { precioCombustible(it, combustible) == minimo },
-                "Menor precio de $combustible: ${"%.2f".format(minimo)} MXN/L")
+            val minimo = candidatas.mapNotNull { precioCombustible(it, combustible) }.minOrNull()
+                ?: return null
+            Recomendacion(
+                candidatas.filter { precioCombustible(it, combustible) == minimo },
+                "Menor precio de $combustible: ${"%.2f".format(minimo)} MXN/L"
+            )
         }
         "Menor costo total" -> {
-            val costos = compararCostos(lista, total, combustible, litros, rendimiento)
-            if (costos.isEmpty()) return null
-            val minimo = costos.first().total
-            return Recomendacion(costos.filter { it.total == minimo }.map { it.gasolinera },
-                "Menor costo de carga más desvío: ${"%.2f".format(minimo)} MXN")
+            val costos = compararCostos(candidatas, combustible, litros, rendimiento)
+            val minimo = costos.firstOrNull()?.total ?: return null
+            Recomendacion(
+                costos.filter { it.total == minimo }.map { it.gasolinera },
+                "Menor costo de carga más desvío: ${"%.2f".format(minimo)} MXN"
+            )
         }
         "Mejor atención" -> {
-            val notas = mutableListOf<Pair<Gasolinera, Double>>()
-            for (g in candidatas) {
-                val promedio = promedioAtencion(g.id, evaluaciones, totalEvaluaciones)
-                if (promedio != null) notas.add(Pair(g, promedio))
+            val porGasolinera = evaluaciones.groupBy { it.gasolineraID }
+            val notas = candidatas.mapNotNull { gasolinera ->
+                porGasolinera[gasolinera.id]?.let { notas ->
+                    gasolinera to notas.map { it.atencion }.average()
+                }
             }
-            if (notas.isEmpty()) return null
-            val maximo = notas.maxOf { it.second }
-            return Recomendacion(notas.filter { it.second == maximo }.map { it.first },
-                "Mayor promedio de atención: ${"%.2f".format(maximo)} de 5")
+            val maximo = notas.maxOfOrNull { it.second } ?: return null
+            Recomendacion(
+                notas.filter { it.second == maximo }.map { it.first },
+                "Mayor promedio de atención: ${"%.2f".format(maximo)} de 5"
+            )
         }
         "Menor espera" -> {
-            val esperas = mutableListOf<Pair<Gasolinera, Int>>()
-            for (g in candidatas) {
-                val r = ultimoReporteGasolinera(g.id, reportes, totalReportes)
-                if (r != null && esReporteReciente(r.fechaHora)) esperas.add(Pair(g, r.esperaMinutos))
+            val reportesRecientes = ultimosReportes(reportes)
+                .filterValues { esReporteReciente(it.fechaHora) }
+            val esperas = candidatas.mapNotNull { gasolinera ->
+                reportesRecientes[gasolinera.id]?.let { gasolinera to it.esperaMinutos }
             }
-            if (esperas.isEmpty()) return null
-            val minimo = esperas.minOf { it.second }
-            return Recomendacion(esperas.filter { it.second == minimo }.map { it.first },
-                "Menor espera reportada recientemente: $minimo minutos; no es un dato en vivo")
+            val minimo = esperas.minOfOrNull { it.second } ?: return null
+            Recomendacion(
+                esperas.filter { it.second == minimo }.map { it.first },
+                "Menor espera reportada recientemente: $minimo minutos. Es un reporte local."
+            )
         }
+        else -> null
     }
-    return null
 }
 
-fun semaforoPrecio(precio: Double, promedio: Double): String {
-    return when {
-        precio < promedio -> "Por debajo del promedio"
-        precio > promedio -> "Por encima del promedio"
-        else -> "Igual al promedio"
-    }
+fun semaforoPrecio(precio: Double, promedio: Double): String = when {
+    precio < promedio -> "Por debajo del promedio"
+    precio > promedio -> "Por encima del promedio"
+    else -> "Igual al promedio"
 }

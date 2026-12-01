@@ -1,14 +1,24 @@
 package com.example.gazosmart.model
 
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "gasolineras", indices = [Index(value = ["permiso"], unique = true)])
 data class Gasolinera(
-    val id: Int,
-    var nombre: String,
-    var marca: String,
-    var direccion: String,
-    var municipio: String,
-    var precioRegular: Double?,
-    var precioPremium: Double?,
-    var precioDiesel: Double?,
-    var distanciaDesvioIdaKm: Double,
-    var activa: Boolean
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val nombre: String,
+    val marca: String = "",
+    val direccion: String = "",
+    val municipio: String = "",
+    val precioRegular: Double? = null,
+    val precioPremium: Double? = null,
+    val precioDiesel: Double? = null,
+    val distanciaDesvioIdaKm: Double? = null,
+    val activa: Boolean = true,
+    val permiso: String? = null,
+    val latitud: Double? = null,
+    val longitud: Double? = null,
+    val fechaConsulta: Long? = null,
+    val preciosPorConfirmar: String = ""
 )

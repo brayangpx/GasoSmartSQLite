@@ -6,6 +6,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.gazosmart.estadisticasPrecios
@@ -15,16 +16,16 @@ import com.example.gazosmart.model.Gasolinera
 
 @Composable
 fun PantallaInicio(
-    listaGasolineras: Array<Gasolinera?>,
-    totalGasolineras: Int,
-    listaEvaluaciones: Array<EvaluacionServicio?>,
-    totalEvaluaciones: Int,
-    versionDatos: Int,
+    listaGasolineras: List<Gasolinera>,
+    listaEvaluaciones: List<EvaluacionServicio>,
     onIr: (String) -> Unit
 ) {
-    var activas = 0
-    for (i in 0 until totalGasolineras) {
-        if (listaGasolineras[i]?.activa == true) activas++
+    val activas = remember(listaGasolineras) { listaGasolineras.count { it.activa } }
+    val porCombustible = remember(listaGasolineras) {
+        listOf("Regular", "Premium", "Diésel").associateWith { estadisticasPrecios(listaGasolineras, it) }
+    }
+    val mejores = remember(listaGasolineras, listaEvaluaciones) {
+        mejorEvaluadas(listaGasolineras, listaEvaluaciones)
     }
 
     Column(
@@ -32,11 +33,10 @@ fun PantallaInicio(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("GAZOSMART - Panel estadístico")
-        Text("Gasolineras registradas: $totalGasolineras")
+        Text("Gasolineras registradas: ${listaGasolineras.size}")
         Text("Gasolineras activas: $activas")
 
-        for (combustible in listOf("Regular", "Premium", "Diésel")) {
-            val datos = estadisticasPrecios(listaGasolineras, totalGasolineras, combustible)
+        for ((combustible, datos) in porCombustible) {
             Text("Precios de $combustible (estaciones activas)")
             if (datos == null) {
                 Text("Sin datos")
@@ -47,9 +47,6 @@ fun PantallaInicio(
             }
         }
 
-        val mejores = mejorEvaluadas(
-            listaGasolineras, totalGasolineras, listaEvaluaciones, totalEvaluaciones
-        )
         if (mejores.isEmpty()) {
             Text("Mejor evaluada: Sin evaluaciones")
         } else {
@@ -67,7 +64,6 @@ fun PantallaInicio(
             Text("Comparador de precios")
         }
 
-        Text("Datos de prueba o capturados manualmente; no son oficiales ni en tiempo real.")
-        Text("Los datos se guardan solo en memoria y se pierden al cerrar el proceso de la aplicación.")
+        Text("Los precios guardados se pueden consultar sin conexión. Actualízalos desde el catálogo.")
     }
 }

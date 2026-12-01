@@ -16,13 +16,9 @@ import com.example.gazosmart.obtenerRecomendacion
 
 @Composable
 fun PantallaRecomendaciones(
-    listaGasolineras: Array<Gasolinera?>,
-    totalGasolineras: Int,
-    listaEvaluaciones: Array<EvaluacionServicio?>,
-    totalEvaluaciones: Int,
-    listaReportes: Array<ReporteSaturacion?>,
-    totalReportes: Int,
-    versionDatos: Int
+    listaGasolineras: List<Gasolinera>,
+    listaEvaluaciones: List<EvaluacionServicio>,
+    listaReportes: List<ReporteSaturacion>
 ) {
     var criterio by remember { mutableStateOf("Menor precio") }
     var combustible by remember { mutableStateOf("Regular") }
@@ -91,18 +87,20 @@ fun PantallaRecomendaciones(
         if (error.isNotEmpty()) Text(error)
         if (mostrarResultado) {
             val recomendacion = obtenerRecomendacion(
-                listaGasolineras, totalGasolineras, listaEvaluaciones, totalEvaluaciones,
-                listaReportes, totalReportes, criterio, combustible,
+                listaGasolineras, listaEvaluaciones, listaReportes, criterio, combustible,
                 litros.toDoubleOrNull() ?: 0.0, rendimiento.toDoubleOrNull() ?: 0.0
             )
             if (recomendacion == null) {
-                Text("No hay datos suficientes para recomendar una gasolinera")
+                Text(
+                    if (criterio == "Menor costo total") "No hay estaciones con distancia de desvío registrada."
+                    else "No hay datos suficientes para recomendar una gasolinera."
+                )
             } else {
                 Text("Estación(es) recomendada(s): ${recomendacion.gasolineras.joinToString { it.nombre }}")
                 Text(recomendacion.explicacion)
             }
         }
         Text("Solo se consideran estaciones activas con el combustible seleccionado.")
-        Text("Son resultados calculados con datos de prueba u observaciones del usuario, no información oficial.")
+        Text("Las evaluaciones y los reportes de espera se registran en este dispositivo.")
     }
 }

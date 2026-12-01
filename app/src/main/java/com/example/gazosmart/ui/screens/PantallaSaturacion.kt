@@ -12,48 +12,24 @@ import androidx.compose.ui.unit.dp
 import com.example.gazosmart.model.Gasolinera
 import com.example.gazosmart.model.ReporteSaturacion
 import com.example.gazosmart.clasificarSaturacion
+import com.example.gazosmart.ultimosReportes
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 @Composable
 fun PantallaSaturacion(
-    listaGasolineras: Array<Gasolinera?>,
-    totalGasolineras: Int,
-    listaReportes: Array<ReporteSaturacion?>,
-    totalReportes: Int,
-    siguienteIDReporte: Int,
-    onGuardar: (ReporteSaturacion) -> Boolean
+    listaGasolineras: List<Gasolinera>,
+    listaReportes: List<ReporteSaturacion>,
+    guardando: Boolean,
+    onGuardar: (ReporteSaturacion, () -> Unit) -> Unit
 ) {
-
-    var gasolineraID by remember {mutableStateOf<Int?>(null)}
-
-    var menuGasolineras by remember { mutableStateOf(false) }
+    var gasolineraID by remember { mutableStateOf<Int?>(null) }
     var vehiculos by remember { mutableStateOf("") }
     var minutos by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
-    var nombreGasolinera = "Seleccionar gasolinera"
-
-
-    for (i in 0 until totalGasolineras) {
-        val gasolinera = listaGasolineras[i]
-
-        if (gasolinera != null &&
-            gasolinera.id == gasolineraID) {
-            nombreGasolinera = gasolinera.nombre
-        }
-    }
-
-    var ultimoReporte: ReporteSaturacion? = null
-
-    for (i in 0 until totalReportes) {
-        val reporte = listaReportes[i]
-
-        if (reporte != null &&
-            reporte.gasolineraID == gasolineraID) {
-            ultimoReporte = reporte
-        }
-    }
+    val seleccionada = listaGasolineras.firstOrNull { it.id == gasolineraID }
+    val reportes = remember(listaReportes) { ultimosReportes(listaReportes) }
 
     Column(
         modifier = Modifier
@@ -65,47 +41,13 @@ fun PantallaSaturacion(
 
         Text("Saturación de gasolineras")
 
-        if (totalGasolineras == 0) {
+        if (listaGasolineras.isEmpty()) {
 
             Text("No hay gasolineras registradas")
 
         } else {
 
-            Box {
-
-                Button(
-                    onClick = {
-                        menuGasolineras = true
-                    }
-                ) {
-                    Text(nombreGasolinera)
-                }
-
-                DropdownMenu(
-                    expanded = menuGasolineras,
-                    onDismissRequest = {
-                        menuGasolineras = false
-                    }
-                ) {
-
-                    for (i in 0 until totalGasolineras) {
-
-                        val gasolinera = listaGasolineras[i]
-
-                        if (gasolinera != null) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(gasolinera.nombre)
-                                },
-                                onClick = {
-                                    gasolineraID = gasolinera.id
-                                    menuGasolineras = false
-                                }
-                            )
-                        }
-                    }
-                }
-            }
+            SelectorGasolinera(listaGasolineras, seleccionada) { gasolineraID = it.id }
 
             OutlinedTextField(
                 value = vehiculos,
@@ -142,9 +84,10 @@ fun PantallaSaturacion(
             }
 
             Button(
+                enabled = !guardando,
                 onClick = {
 
-                    val id = gasolineraID
+                    val id = seleccionada?.id
                     val numeroVehiculos = vehiculos.toIntOrNull()
                     val espera = minutos.toIntOrNull()
 
@@ -164,19 +107,16 @@ fun PantallaSaturacion(
                         val fechaHora = formato.format(Date())
 
                         val reporte = ReporteSaturacion(
-                            id = siguienteIDReporte,
                             gasolineraID = id,
                             vehiculosEnEspera = numeroVehiculos,
                             esperaMinutos = espera,
                             fechaHora = fechaHora
                         )
 
-                        if (onGuardar(reporte)) {
+                        onGuardar(reporte) {
                             error = ""
                             vehiculos = ""
                             minutos = ""
-                        } else {
-                            error = "No se pudo registrar el reporte"
                         }
                     }
                 },
@@ -185,13 +125,13 @@ fun PantallaSaturacion(
                 Text("Registrar reporte")
             }
 
-            if (gasolineraID != null) {
+            if (seleccionada != null) {
 
                 HorizontalDivider()
 
-                Text("Último reporte de $nombreGasolinera")
+                Text("Último reporte de ${seleccionada.nombre}")
 
-                val reporte = ultimoReporte
+                val reporte = reportes[seleccionada.id]
 
                 if (reporte == null) {
 

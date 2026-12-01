@@ -1,7 +1,6 @@
 package com.example.gazosmart.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,8 +10,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -30,17 +27,12 @@ import com.example.gazosmart.promedioEvaluacion
 
 @Composable
 fun PantallaServicio(
-    listaGasolineras: Array<Gasolinera?>,
-    totalGasolineras: Int,
-    listaEvaluaciones: Array<EvaluacionServicio?>,
-    totalEvaluaciones: Int,
-    siguienteIDEvaluacion: Int,
-    onGuardar: (EvaluacionServicio) -> Boolean
-){
-
+    listaGasolineras: List<Gasolinera>,
+    listaEvaluaciones: List<EvaluacionServicio>,
+    guardando: Boolean,
+    onGuardar: (EvaluacionServicio, () -> Unit) -> Unit
+) {
     var gasolineraID by remember { mutableStateOf<Int?>(null) }
-    var menuGasolineras by remember { mutableStateOf(false) }
-
     var atencion by remember { mutableStateOf("") }
     var limpieza by remember { mutableStateOf("") }
     var rapidez by remember { mutableStateOf("") }
@@ -48,29 +40,9 @@ fun PantallaServicio(
     var fecha by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
 
-    var nombreGasolinera = "Seleccionar gasolinera"
-
-    for (i in 0 until totalGasolineras) {
-        val gasolinera = listaGasolineras[i]
-
-        if (gasolinera != null && gasolinera.id == gasolineraID) {
-            nombreGasolinera = gasolinera.nombre
-        }
-    }
-
-    var cantidad = 0
-    var sumaPromedios = 0.0
-
-    for (i in 0 until totalEvaluaciones) {
-        val evaluacion = listaEvaluaciones[i]
-
-        if (evaluacion != null &&
-            evaluacion.gasolineraID == gasolineraID) {
-
-            cantidad++
-
-            sumaPromedios += promedioEvaluacion(evaluacion)
-        }
+    val seleccionada = listaGasolineras.firstOrNull { it.id == gasolineraID }
+    val evaluaciones = remember(listaEvaluaciones, gasolineraID) {
+        listaEvaluaciones.filter { it.gasolineraID == gasolineraID }
     }
 
     Column (
@@ -83,37 +55,11 @@ fun PantallaServicio(
 
         Text("Evaluaciones de servicio")
 
-        if (totalGasolineras == 0) {
+        if (listaGasolineras.isEmpty()) {
             Text("No hay gasolineras registradas")
         } else {
 
-            Box {
-                Button (
-                    onClick = { menuGasolineras = true }
-                ) {
-                    Text(nombreGasolinera)
-                }
-
-                DropdownMenu (
-                    expanded = menuGasolineras,
-                    onDismissRequest = { menuGasolineras = false }
-                ) {
-
-                    for (i in 0 until totalGasolineras) {
-                        val gasolinera = listaGasolineras[i]
-
-                        if (gasolinera != null) {
-                            DropdownMenuItem(
-                                text = { Text(gasolinera.nombre) },
-                                onClick = {
-                                    gasolineraID = gasolinera.id
-                                    menuGasolineras = false
-                                }
-                            )
-                        }
-                    }
-                }
-            }
+            SelectorGasolinera(listaGasolineras, seleccionada) { gasolineraID = it.id }
 
             Text("Calificaciones de 1 a 5")
 
@@ -170,9 +116,10 @@ fun PantallaServicio(
             }
 
             Button(
+                enabled = !guardando,
                 onClick = {
 
-                    val id = gasolineraID
+                    val id = seleccionada?.id
                     val notaAtencion = atencion.toIntOrNull()
                     val notaLimpieza = limpieza.toIntOrNull()
                     val notaRapidez = rapidez.toIntOrNull()
@@ -187,7 +134,6 @@ fun PantallaServicio(
                     } else {
 
                         val evaluacion = EvaluacionServicio(
-                            id = siguienteIDEvaluacion,
                             gasolineraID = id,
                             atencion = notaAtencion,
                             limpieza = notaLimpieza,
@@ -196,15 +142,13 @@ fun PantallaServicio(
                             fecha = fecha
                         )
 
-                        if (onGuardar(evaluacion)) {
+                        onGuardar(evaluacion) {
                             error = ""
                             atencion = ""
                             limpieza = ""
                             rapidez = ""
                             comentario = ""
                             fecha = ""
-                        } else {
-                            error = "No se pudo registrar la evaluación"
                         }
                     }
                 },
@@ -213,54 +157,28 @@ fun PantallaServicio(
                 Text("Registrar evaluación")
             }
 
-            if (gasolineraID != null) {
-
+            if (seleccionada != null) {
                 HorizontalDivider()
-
-                Text("Evaluaciones de $nombreGasolinera")
-
-                if (cantidad == 0) {
+                Text("Evaluaciones de ${seleccionada.nombre}")
+                if (evaluaciones.isEmpty()) {
                     Text("Sin evaluaciones")
                 } else {
+                    Text("Cantidad de evaluaciones: ${evaluaciones.size}")
+                    val promedio = evaluaciones.map(::promedioEvaluacion).average()
+                    Text("Promedio general: ${"%.2f".format(promedio)}")
 
-                    Text("Cantidad de evaluaciones: $cantidad")
-
-                    Text(
-                        "Promedio general: " +
-                                "%.2f".format(sumaPromedios / cantidad)
-                    )
-
-                    for (i in 0 until totalEvaluaciones) {
-
-                        val evaluacion = listaEvaluaciones[i]
-
-                        if (evaluacion != null &&
-                            evaluacion.gasolineraID == gasolineraID) {
-
-                            val promedio = promedioEvaluacion(evaluacion)
-
-                            Card (
-                                modifier = Modifier.fillMaxWidth()
+                    for (evaluacion in evaluaciones) {
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text("Atención: ${evaluacion.atencion}")
-                                    Text("Limpieza: ${evaluacion.limpieza}")
-                                    Text("Rapidez: ${evaluacion.rapidez}")
-
-                                    Text(
-                                        "Promedio: " +
-                                                "%.2f".format(promedio)
-                                    )
-
-                                    Text("Fecha: ${evaluacion.fecha}")
-
-                                    if (evaluacion.comentario.isNotBlank()) {
-                                        Text(evaluacion.comentario)
-                                    }
-                                }
+                                Text("Atención: ${evaluacion.atencion}")
+                                Text("Limpieza: ${evaluacion.limpieza}")
+                                Text("Rapidez: ${evaluacion.rapidez}")
+                                Text("Promedio: ${"%.2f".format(promedioEvaluacion(evaluacion))}")
+                                Text("Fecha: ${evaluacion.fecha}")
+                                if (evaluacion.comentario.isNotBlank()) Text(evaluacion.comentario)
                             }
                         }
                     }

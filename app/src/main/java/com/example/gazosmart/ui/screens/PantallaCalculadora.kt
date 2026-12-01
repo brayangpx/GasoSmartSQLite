@@ -16,29 +16,21 @@ import com.example.gazosmart.precioCombustible
 
 @Composable
 fun PantallaCalculadora(
-    listaGasolineras: Array<Gasolinera?>,
-    totalGasolineras: Int,
-    versionDatos: Int
+    listaGasolineras: List<Gasolinera>
 ) {
     var combustible by remember { mutableStateOf("Regular") }
     var menuCombustible by remember { mutableStateOf(false) }
     var gasolineraID by remember { mutableStateOf<Int?>(null) }
-    var menuGasolineras by remember { mutableStateOf(false) }
     var litros by remember { mutableStateOf("") }
     var rendimiento by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var mostrarCarga by remember { mutableStateOf(false) }
     var mostrarComparacion by remember { mutableStateOf(false) }
 
-    val gasolinerasDisponibles = mutableListOf<Gasolinera>()
-    for (i in 0 until totalGasolineras) {
-        val g = listaGasolineras[i]
-        if (g != null && g.activa && precioCombustible(g, combustible) != null) {
-            gasolinerasDisponibles.add(g)
-        }
+    val gasolinerasDisponibles = remember(listaGasolineras, combustible) {
+        listaGasolineras.filter { it.activa && precioCombustible(it, combustible) != null }
     }
-    var seleccionada: Gasolinera? = null
-    for (g in gasolinerasDisponibles) if (g.id == gasolineraID) seleccionada = g
+    val seleccionada = gasolinerasDisponibles.firstOrNull { it.id == gasolineraID }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -62,19 +54,9 @@ fun PantallaCalculadora(
         if (gasolinerasDisponibles.isEmpty()) {
             Text("No hay estaciones activas con ese combustible")
         } else {
-            Box {
-                Button(onClick = { menuGasolineras = true }) {
-                    Text(seleccionada?.nombre ?: "Seleccionar gasolinera")
-                }
-                DropdownMenu(expanded = menuGasolineras, onDismissRequest = { menuGasolineras = false }) {
-                    for (g in gasolinerasDisponibles) {
-                        DropdownMenuItem(text = { Text(g.nombre) }, onClick = {
-                            gasolineraID = g.id
-                            mostrarCarga = false
-                            menuGasolineras = false
-                        })
-                    }
-                }
+            SelectorGasolinera(gasolinerasDisponibles, seleccionada) {
+                gasolineraID = it.id
+                mostrarCarga = false
             }
             OutlinedTextField(
                 value = litros, onValueChange = { litros = it; mostrarCarga = false; mostrarComparacion = false },
@@ -84,7 +66,7 @@ fun PantallaCalculadora(
             )
             Button(onClick = {
                 val l = litros.toDoubleOrNull()
-                if (seleccionada == null || l == null || l <= 0) {
+                if (seleccionada == null || l == null || !l.isFinite() || l <= 0) {
                     error = "Selecciona una estación e ingresa litros mayores que cero"
                     mostrarCarga = false
                 } else {
@@ -109,7 +91,7 @@ fun PantallaCalculadora(
             Button(onClick = {
                 val l = litros.toDoubleOrNull()
                 val r = rendimiento.toDoubleOrNull()
-                if (l == null || l <= 0 || r == null || r <= 0) {
+                if (l == null || !l.isFinite() || l <= 0 || r == null || !r.isFinite() || r <= 0) {
                     error = "Ingresa litros y rendimiento mayores que cero"
                     mostrarComparacion = false
                 } else {
@@ -122,7 +104,7 @@ fun PantallaCalculadora(
                 val l = litros.toDoubleOrNull()
                 val r = rendimiento.toDoubleOrNull()
                 if (l != null && l > 0 && r != null && r > 0) {
-                    val resultados = compararCostos(listaGasolineras, totalGasolineras, combustible, l, r)
+                    val resultados = compararCostos(listaGasolineras, combustible, l, r)
                     for (resultado in resultados) {
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(12.dp)) {
@@ -134,9 +116,13 @@ fun PantallaCalculadora(
                             }
                         }
                     }
-                    Text("Ordenadas de menor a mayor costo total estimado.")
+                    Text(
+                        if (resultados.isEmpty()) "No hay estaciones con distancia de desvío registrada."
+                        else "Ordenadas de menor a mayor costo total estimado."
+                    )
                 }
             }
+            Text("Para comparar el costo total, registra la distancia de desvío en el detalle de la estación.")
             Text("Supuestos: desvío de ida y vuelta, rendimiento constante y precio de la estación. No incluye desgaste, peajes ni valor del tiempo.")
         }
     }

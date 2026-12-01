@@ -23,16 +23,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.gazosmart.model.Gasolinera
 import com.example.gazosmart.validarGasolinera
-import kotlin.arrayOfNulls
 
 @Composable
 fun PantallaRegistro(
-    siguienteIDGasolinera: Int,
-    onGuardar: (Gasolinera)-> Unit,
-    gasolineraEditar: Gasolinera ?= null
+    guardando: Boolean,
+    gasolineraEditar: Gasolinera? = null,
+    onGuardar: (Gasolinera) -> Unit
 ){
 
 
+    val importada = gasolineraEditar?.permiso != null
     var nombre by remember(gasolineraEditar?.id) {
         mutableStateOf(gasolineraEditar?.nombre ?: "")
     }
@@ -69,7 +69,7 @@ fun PantallaRegistro(
 
     var desvio by remember(gasolineraEditar?.id) {
         mutableStateOf(
-            gasolineraEditar?.distanciaDesvioIdaKm?.toString() ?: "0"
+            gasolineraEditar?.distanciaDesvioIdaKm?.toString().orEmpty()
         )
     }
 
@@ -95,7 +95,8 @@ fun PantallaRegistro(
         OutlinedTextField(
             value = nombre,
             onValueChange = {nombre=it},
-            label = {Text("Nombre ")},
+            label = { Text("Nombre") },
+            readOnly = importada,
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
         )
@@ -123,45 +124,49 @@ fun PantallaRegistro(
             singleLine = true
         )
 
-        Text("Ingresa al menos un precio")
+        if (importada) {
+            Text("Los precios de esta estación se actualizan desde la CNE.")
+        } else {
+            Text("Ingresa al menos un precio")
 
-        OutlinedTextField(
-            value = precioRegular,
-            onValueChange = {precioRegular=it},
-            label = {Text("Precio Regular")},
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Decimal
-            ),
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
+            OutlinedTextField(
+                value = precioRegular,
+                onValueChange = {precioRegular=it},
+                label = {Text("Precio Regular")},
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Decimal
+                ),
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
 
-        OutlinedTextField(
-            value = precioPremium,
-            onValueChange = { precioPremium = it },
-            label = { Text("Precio Premium") },
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Decimal
-            ),
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
+            OutlinedTextField(
+                value = precioPremium,
+                onValueChange = { precioPremium = it },
+                label = { Text("Precio Premium") },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Decimal
+                ),
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
 
-        OutlinedTextField(
-            value = precioDiesel,
-            onValueChange = { precioDiesel = it },
-            label = { Text("Precio Diésel") },
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Decimal
-            ),
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
+            OutlinedTextField(
+                value = precioDiesel,
+                onValueChange = { precioDiesel = it },
+                label = { Text("Precio Diésel") },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Decimal
+                ),
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+        }
 
         OutlinedTextField(
             value = desvio,
             onValueChange = { desvio = it },
-            label = { Text("Desvío adicional de ida (km)") },
+            label = { Text("Desvío de ida en km (opcional)") },
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Decimal
             ),
@@ -190,6 +195,7 @@ fun PantallaRegistro(
 
 
         Button (
+            enabled = !guardando,
             onClick = {
 
                 val regular = precioRegular.toDoubleOrNull()
@@ -203,14 +209,13 @@ fun PantallaRegistro(
 
                     error = "Ingresa precios validos"
 
-                } else if (distancia == null) {
+                } else if (desvio.isNotBlank() && distancia == null) {
 
                     error = "Ingresa una distancia valida"
 
                 } else {
 
-                    val gasolinera = Gasolinera(
-                        id = gasolineraEditar?.id ?: siguienteIDGasolinera,
+                    val gasolinera = (gasolineraEditar ?: Gasolinera(nombre = nombre.trim())).copy(
                         nombre = nombre.trim(),
                         marca = marca.trim(),
                         direccion = direccion.trim(),

@@ -2,6 +2,7 @@ package com.example.gazosmart.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -14,20 +15,20 @@ import com.example.gazosmart.semaforoPrecio
 
 @Composable
 fun PantallaComparador(
-    listaGasolineras: Array<Gasolinera?>,
-    totalGasolineras: Int,
-    versionDatos: Int
+    listaGasolineras: List<Gasolinera>
 ) {
     var combustible by remember { mutableStateOf("Regular") }
     var menuCombustible by remember { mutableStateOf(false) }
 
-    val estadisticas = estadisticasPrecios(listaGasolineras, totalGasolineras, combustible)
-    val ordenadas = mutableListOf<Gasolinera>()
-    for (i in 0 until totalGasolineras) {
-        val g = listaGasolineras[i]
-        if (g != null && g.activa && precioCombustible(g, combustible) != null) ordenadas.add(g)
+    val estadisticas = remember(listaGasolineras, combustible) {
+        estadisticasPrecios(listaGasolineras, combustible)
     }
-    ordenadas.sortBy { precioCombustible(it, combustible) }
+    val ordenadas = remember(listaGasolineras, combustible) {
+        listaGasolineras.filter { it.activa }
+            .mapNotNull { gasolinera ->
+                precioCombustible(gasolinera, combustible)?.let { gasolinera to it }
+            }.sortedBy { it.second }
+    }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Comparador de precios")
@@ -52,29 +53,26 @@ fun PantallaComparador(
             Text("Estación(es) con máximo: ${estadisticas.masCaras.joinToString { it.nombre }}")
             Text("Precio promedio: $${"%.2f".format(estadisticas.promedio)} MXN/L")
             Text("Ordenadas de menor a mayor precio")
+            Text("Precios guardados de la CNE y registros manuales.")
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (g in ordenadas) {
-                    item(key = "${g.id}-$versionDatos") {
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text(g.nombre)
-                                Text("$${"%.2f".format(precioCombustible(g, combustible))} MXN/L")
-                                val precio = precioCombustible(g, combustible)
-                                if (precio != null) {
-                                    val clasificacion = semaforoPrecio(precio, estadisticas.promedio)
-                                    val color = when (clasificacion) {
-                                        "Por debajo del promedio" -> Color(0xFF2E7D32)
-                                        "Por encima del promedio" -> Color(0xFFC62828)
-                                        else -> Color(0xFF806000)
-                                    }
-                                    Text("Semáforo: $clasificacion", color = color)
-                                }
+                items(ordenadas, key = { it.first.id }) { (gasolinera, precio) ->
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(gasolinera.nombre)
+                            val origen = gasolinera.permiso?.let { "CNE · $it" } ?: "Registro manual"
+                            Text(origen)
+                            Text("$${"%.2f".format(precio)} MXN/L")
+                            val clasificacion = semaforoPrecio(precio, estadisticas.promedio)
+                            val color = when (clasificacion) {
+                                "Por debajo del promedio" -> Color(0xFF2E7D32)
+                                "Por encima del promedio" -> Color(0xFFC62828)
+                                else -> Color(0xFF806000)
                             }
+                            Text("Semáforo: $clasificacion", color = color)
                         }
                     }
                 }
             }
         }
-        Text("Precios capturados manualmente, no oficiales.")
     }
 }

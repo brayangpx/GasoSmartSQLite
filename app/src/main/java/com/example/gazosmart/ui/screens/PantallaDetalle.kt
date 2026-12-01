@@ -20,10 +20,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.gazosmart.model.Gasolinera
+import java.text.DateFormat
+import java.util.Date
 
 @Composable
 fun PantallaDetalle(
     gasolinera: Gasolinera,
+    guardando: Boolean,
     onEditar: () -> Unit,
     onEliminar: () -> Unit
 
@@ -46,9 +49,19 @@ fun PantallaDetalle(
     ) {
         Text("Detalle de gasolinera")
         Text("Nombre: ${gasolinera.nombre}")
-        Text("Marca: ${gasolinera.marca}")
-        Text("Direccion: ${gasolinera.direccion}")
-        Text("Municipio: ${gasolinera.municipio}")
+        val permiso = gasolinera.permiso
+        if (permiso != null) {
+            Text("Fuente de precios: CNE")
+            Text("Permiso: $permiso")
+            gasolinera.fechaConsulta?.let {
+                Text("Consultado: ${DateFormat.getDateTimeInstance().format(Date(it))}")
+            }
+        } else {
+            Text("Registro manual")
+        }
+        if (gasolinera.marca.isNotBlank()) Text("Marca: ${gasolinera.marca}")
+        if (gasolinera.direccion.isNotBlank()) Text("Dirección: ${gasolinera.direccion}")
+        if (gasolinera.municipio.isNotBlank()) Text("Municipio: ${gasolinera.municipio}")
         if(gasolinera.activa){
             Text("Estado: Activa")
         }else{
@@ -67,26 +80,32 @@ fun PantallaDetalle(
         if (diesel != null) {
             Text("Precio Diésel: $diesel MXN/L")
         }
+        if (gasolinera.preciosPorConfirmar.isNotBlank()) {
+            Text("Precios por confirmar: ${gasolinera.preciosPorConfirmar}")
+        }
 
-        Text(
-            "Desvío adicional de ida: ${gasolinera.distanciaDesvioIdaKm} km"
-        )
+        val desvio = gasolinera.distanciaDesvioIdaKm
+        Text(if (desvio == null) "Desvío de ida sin registrar" else "Desvío adicional de ida: $desvio km")
 
 
         Button(
             onClick = onEditar,
+            enabled = !guardando,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Editar")
         }
 
-        Button(
-            onClick = {
-                confirmarEliminar = true
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Eliminar")
+        if (permiso == null) {
+            Button(
+                onClick = { confirmarEliminar = true },
+                enabled = !guardando,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Eliminar")
+            }
+        } else {
+            Text("Puedes desactivar esta estación en Editar.")
         }
 
         if(confirmarEliminar){
@@ -98,7 +117,7 @@ fun PantallaDetalle(
                     Text("Eliminar gasolinera")
                 },
                 text = {
-                    Text("Desea eliminar esta gasolinera?")
+                    Text("¿Eliminar esta gasolinera y sus evaluaciones y reportes?")
                 },
                 confirmButton = {
                     TextButton(
