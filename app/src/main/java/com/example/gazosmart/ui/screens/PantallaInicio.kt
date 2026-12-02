@@ -1,10 +1,21 @@
 package com.example.gazosmart.ui.screens
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -22,48 +33,64 @@ fun PantallaInicio(
 ) {
     val activas = remember(listaGasolineras) { listaGasolineras.count { it.activa } }
     val porCombustible = remember(listaGasolineras) {
-        listOf("Regular", "Premium", "Diésel").associateWith { estadisticasPrecios(listaGasolineras, it) }
+        combustiblesDisponibles.associateWith { estadisticasPrecios(listaGasolineras, it) }
     }
+    val hayEstadisticas = porCombustible.values.any { it != null }
     val mejores = remember(listaGasolineras, listaEvaluaciones) {
         mejorEvaluadas(listaGasolineras, listaEvaluaciones)
     }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        Text("GAZOSMART - Panel estadístico")
-        Text("Gasolineras registradas: ${listaGasolineras.size}")
-        Text("Gasolineras activas: $activas")
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { onIr("catalogo") }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
+                Text("Buscar gasolinera")
+            }
+            OutlinedButton(onClick = { onIr("comparador") }, modifier = Modifier.fillMaxWidth()) {
+                Text("Comparar precios")
+            }
+            TextButton(onClick = { onIr("registrar") }) { Text("Registrar gasolinera") }
+        }
 
-        for ((combustible, datos) in porCombustible) {
-            Text("Precios de $combustible (estaciones activas)")
-            if (datos == null) {
-                Text("Sin datos")
-            } else {
-                Text("Mínimo: $${"%.2f".format(datos.minimo)} MXN/L")
-                Text("Máximo: $${"%.2f".format(datos.maximo)} MXN/L")
-                Text("Promedio: $${"%.2f".format(datos.promedio)} MXN/L")
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Panel estadístico", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "${listaGasolineras.size} estaciones guardadas · $activas activas en el catálogo",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                if (hayEstadisticas) "Precios disponibles de las estaciones activas."
+                else "Sin precios disponibles. Puedes actualizarlos desde el catálogo.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (hayEstadisticas) {
+            for ((combustible, datos) in porCombustible) {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(combustible, style = MaterialTheme.typography.titleMedium)
+                        if (datos == null) {
+                            Text("Sin precios disponibles", style = MaterialTheme.typography.bodyMedium)
+                        } else {
+                            ResumenPrecios(datos)
+                        }
+                    }
+                }
             }
         }
 
-        if (mejores.isEmpty()) {
-            Text("Mejor evaluada: Sin evaluaciones")
-        } else {
-            Text("Mejor evaluada: ${mejores.joinToString { it.nombre }}")
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Mejor servicio evaluado", style = MaterialTheme.typography.titleMedium)
+            if (mejores.isEmpty()) {
+                Text("Sin evaluaciones")
+            } else {
+                mejores.forEach { Text(it.nombre) }
+            }
         }
-
-        Text("Accesos rápidos")
-        Button(onClick = { onIr("catalogo") }, modifier = Modifier.fillMaxWidth()) {
-            Text("Catálogo")
-        }
-        Button(onClick = { onIr("registrar") }, modifier = Modifier.fillMaxWidth()) {
-            Text("Registrar gasolinera")
-        }
-        Button(onClick = { onIr("comparador") }, modifier = Modifier.fillMaxWidth()) {
-            Text("Comparador de precios")
-        }
-
-        Text("Los precios guardados se pueden consultar sin conexión. Actualízalos desde el catálogo.")
     }
 }

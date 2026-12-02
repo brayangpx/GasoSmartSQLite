@@ -86,12 +86,6 @@ fun PantallaRegistro(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if(gasolineraEditar==null){
-            Text("Registrar gasolinera")
-        }else{
-            Text("Editar Gasolinera")
-        }
-
         OutlinedTextField(
             value = nombre,
             onValueChange = {nombre=it},

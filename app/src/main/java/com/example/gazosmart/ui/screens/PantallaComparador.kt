@@ -1,25 +1,38 @@
 package com.example.gazosmart.ui.screens
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import com.example.gazosmart.estadisticasPrecios
 import com.example.gazosmart.model.Gasolinera
 import com.example.gazosmart.precioCombustible
 import com.example.gazosmart.semaforoPrecio
 
 @Composable
-fun PantallaComparador(
-    listaGasolineras: List<Gasolinera>
-) {
-    var combustible by remember { mutableStateOf("Regular") }
-    var menuCombustible by remember { mutableStateOf(false) }
-
+fun PantallaComparador(listaGasolineras: List<Gasolinera>) {
+    var combustible by rememberSaveable { mutableStateOf("Regular") }
+    var soloExtremos by rememberSaveable { mutableStateOf(false) }
+    val oscuro = isSystemInDarkTheme()
     val estadisticas = remember(listaGasolineras, combustible) {
         estadisticasPrecios(listaGasolineras, combustible)
     }
@@ -30,46 +43,69 @@ fun PantallaComparador(
             }.sortedBy { it.second }
     }
 
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Comparador de precios")
-        Box {
-            Button(onClick = { menuCombustible = true }) { Text("Combustible: $combustible") }
-            DropdownMenu(expanded = menuCombustible, onDismissRequest = { menuCombustible = false }) {
-                for (opcion in listOf("Regular", "Premium", "Diésel")) {
-                    DropdownMenuItem(text = { Text(opcion) }, onClick = {
-                        combustible = opcion
-                        menuCombustible = false
-                    })
-                }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item(key = "combustible") {
+            Column {
+                Text("Combustible", style = MaterialTheme.typography.labelLarge)
+                SelectorCombustible(combustible) { combustible = it }
             }
         }
-
         if (estadisticas == null) {
-            Text("No hay estaciones activas con ese combustible")
+            item { Text("Sin precios disponibles para $combustible en estaciones activas.") }
         } else {
-            Text("Precio mínimo: $${"%.2f".format(estadisticas.minimo)} MXN/L")
-            Text("Estación(es) con mínimo: ${estadisticas.masBaratas.joinToString { it.nombre }}")
-            Text("Precio máximo: $${"%.2f".format(estadisticas.maximo)} MXN/L")
-            Text("Estación(es) con máximo: ${estadisticas.masCaras.joinToString { it.nombre }}")
-            Text("Precio promedio: $${"%.2f".format(estadisticas.promedio)} MXN/L")
-            Text("Ordenadas de menor a mayor precio")
-            Text("Precios guardados de la CNE y registros manuales.")
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(ordenadas, key = { it.first.id }) { (gasolinera, precio) ->
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(gasolinera.nombre)
-                            val origen = gasolinera.permiso?.let { "CNE · $it" } ?: "Registro manual"
-                            Text(origen)
-                            Text("$${"%.2f".format(precio)} MXN/L")
-                            val clasificacion = semaforoPrecio(precio, estadisticas.promedio)
-                            val color = when (clasificacion) {
-                                "Por debajo del promedio" -> Color(0xFF2E7D32)
-                                "Por encima del promedio" -> Color(0xFFC62828)
-                                else -> Color(0xFF806000)
-                            }
-                            Text("Semáforo: $clasificacion", color = color)
+            item(key = "resumen") {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Precios del catálogo", style = MaterialTheme.typography.titleMedium)
+                        ResumenPrecios(estadisticas)
+                    }
+                }
+            }
+            item(key = "ranking") {
+                Column {
+                    Text("De menor a mayor precio", style = MaterialTheme.typography.titleMedium)
+                    FilterChip(
+                        selected = soloExtremos,
+                        onClick = { soloExtremos = !soloExtremos },
+                        label = { Text("Solo mínimo y máximo") }
+                    )
+                }
+            }
+            val visibles = if (soloExtremos) {
+                ordenadas.filter { (_, precio) -> precio == estadisticas.minimo || precio == estadisticas.maximo }
+            } else {
+                ordenadas
+            }
+            items(visibles, key = { it.first.id }) { (gasolinera, precio) ->
+                val extremo = when {
+                    precio == estadisticas.minimo && precio == estadisticas.maximo -> "Mínimo y máximo"
+                    precio == estadisticas.minimo -> "Precio mínimo"
+                    precio == estadisticas.maximo -> "Precio máximo"
+                    else -> null
+                }
+                val clasificacion = semaforoPrecio(precio, estadisticas.promedio)
+                val color = when (clasificacion) {
+                    "Por debajo del promedio" -> if (oscuro) Color(0xFF9AD7A0) else Color(0xFF24612B)
+                    "Por encima del promedio" -> MaterialTheme.colorScheme.error
+                    else -> if (oscuro) Color(0xFFE7C86B) else Color(0xFF755900)
+                }
+                OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(gasolinera.nombre, style = MaterialTheme.typography.titleMedium)
+                        Text("${importeMxn(precio)} MXN/L", style = MaterialTheme.typography.headlineSmall)
+                        if (extremo != null) {
+                            Text(extremo, style = MaterialTheme.typography.labelLarge)
                         }
+                        Text(clasificacion, color = color, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            listOfNotNull(origenPrecio(gasolinera), gasolinera.permiso).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

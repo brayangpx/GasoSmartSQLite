@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Column
@@ -11,12 +12,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
@@ -32,13 +35,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.gazosmart.data.DatosGasolineras
 import com.example.gazosmart.data.GasoSmartDatabase
 import com.example.gazosmart.data.GasolineraRepository
@@ -81,11 +82,23 @@ fun Greeting(name: String, modifier: Modifier = Modifier) {
     )
 }
 
+private val destinosMenu = mapOf(
+    "inicio" to "Inicio",
+    "catalogo" to "Catálogo",
+    "registrar" to "Registrar gasolinera",
+    "comparador" to "Comparador de precios",
+    "servicio" to "Servicio",
+    "saturacion" to "Saturación",
+    "calculadora" to "Calculadora",
+    "recomendaciones" to "Recomendaciones"
+)
+
 @Composable
 fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Modifier) {
     var pantalla by rememberSaveable { mutableStateOf("inicio") }
     var gasolineraSeleccionadaId by rememberSaveable { mutableStateOf<Int?>(null) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val estadoCatalogo = rememberSaveableStateHolder()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var datos by remember { mutableStateOf<DatosGasolineras?>(null) }
@@ -94,6 +107,22 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
     var guardando by remember { mutableStateOf(false) }
     var actualizando by remember { mutableStateOf(false) }
     var mensajeActualizacion by remember { mutableStateOf<String?>(null) }
+    var errorActualizacion by remember { mutableStateOf(false) }
+
+    val volverA = when (pantalla) {
+        "detalle" -> "catalogo"
+        "editar", "calcular-estacion" -> "detalle"
+        else -> null
+    }
+    val titulo = when (pantalla) {
+        "detalle" -> "Detalle de la gasolinera"
+        "editar" -> "Editar gasolinera"
+        "calcular-estacion" -> "Calculadora"
+        else -> destinosMenu.getValue(pantalla)
+    }
+    BackHandler(enabled = volverA != null && drawerState.isClosed) {
+        if (volverA != null) pantalla = volverA
+    }
 
     LaunchedEffect(repositorio, intentoCarga) {
         errorCarga = false
@@ -133,6 +162,7 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
         if (actualizando) return
         actualizando = true
         mensajeActualizacion = null
+        errorActualizacion = false
         scope.launch {
             try {
                 val resultado = repositorio.actualizarPrecios()
@@ -143,8 +173,12 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
                 throw e
             } catch (e: Exception) {
                 Log.w("GazoSmart", "Error al actualizar precios de la CNE", e)
-                mensajeActualizacion =
-                    "No se pudieron actualizar los precios. Se conservan los datos guardados."
+                errorActualizacion = true
+                mensajeActualizacion = if (datos?.gasolineras?.isNotEmpty() == true) {
+                    "No se pudo consultar la CNE. Puedes seguir viendo los datos guardados."
+                } else {
+                    "No se pudo consultar la CNE. Revisa la conexión e inténtalo de nuevo."
+                }
             } finally {
                 actualizando = false
             }
@@ -153,115 +187,36 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        drawerContent ={
+        gesturesEnabled = volverA == null,
+        drawerContent = {
             ModalDrawerSheet {
-                Text("menu principal",
-                    modifier = Modifier.padding(16.dp))
-
-                NavigationDrawerItem(
-                    label = {
-                        Text("inicio")
-                    },
-                    selected = pantalla == "inicio",
-                    onClick ={
-                        pantalla="inicio"
-                        scope.launch { drawerState.close() }
-                    }
+                Text(
+                    "GazoSmart",
+                    modifier = Modifier.padding(16.dp),
+                    style = MaterialTheme.typography.titleLarge
                 )
-
-                NavigationDrawerItem(
-                    label = {
-                        Text("Catalogo")
-                    },
-                    selected = pantalla == "catalogo",
-                    onClick = {
-                        pantalla = "catalogo"
-                        scope.launch { drawerState.close() }
-                    }
-                )
-
-                NavigationDrawerItem(
-                    label= {
-                        Text("Registrar")
-                    },
-                    selected = pantalla =="registrar",
-                    onClick = {
-                        pantalla = "registrar"
-                        scope.launch { drawerState.close() }
-                    }
-                )
-
-                NavigationDrawerItem(
-                    label = {
-                        Text("Comparador de precios")
-                    },
-                    selected = pantalla == "comparador",
-                    onClick = {
-                        pantalla="comparador"
-                        scope.launch { drawerState.close() }
-                    }
-                )
-
-                NavigationDrawerItem(
-                    label = {
-                        Text("Servicio")
-                    },
-                    selected = pantalla =="servicio",
-                    onClick = {
-                        pantalla="servicio"
-                        scope.launch { drawerState.close() }
-                    }
-                )
-
-                NavigationDrawerItem(
-                    label = {
-                        Text("Saturacion")
-                    },
-                    selected = pantalla =="saturacion",
-                    onClick = {
-                        pantalla="saturacion"
-                        scope.launch { drawerState.close() }
-                    }
-                )
-
-                NavigationDrawerItem(
-                    label = {
-                        Text("Calculadora")
-                    },
-                    selected = pantalla =="calculadora",
-                    onClick = {
-                        pantalla="calculadora"
-                        scope.launch { drawerState.close() }
-                    }
-                )
-
-                NavigationDrawerItem(
-                    label = {
-                        Text("Recomendaciones")
-                    },
-                    selected = pantalla =="recomendaciones",
-                    onClick = {
-                        pantalla="recomendaciones"
-                        scope.launch { drawerState.close() }
-                    }
-                )
-
-
+                for ((destino, etiqueta) in destinosMenu) {
+                    NavigationDrawerItem(
+                        label = { Text(etiqueta) },
+                        selected = pantalla == destino,
+                        onClick = {
+                            pantalla = destino
+                            scope.launch { drawerState.close() }
+                        }
+                    )
+                }
             }
-
         }
     ) {
-        Scaffold(modifier = Modifier.fillMaxSize(),
-            topBar ={
-                MyTopBarV1 (
-                    onMenuClick = {
-                        scope.launch{
-                            if(drawerState.isClosed) drawerState.open() else drawerState.close()
-                        }
-                    }
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            topBar = {
+                BarraGazoSmart(
+                    titulo = titulo,
+                    onVolver = volverA?.let { destino -> { pantalla = destino } },
+                    onAbrirMenu = { scope.launch { drawerState.open() } }
                 )
             }
-
         ) { innerPadding ->
             val actuales = datos
             if (errorCarga || actuales == null) {
@@ -277,23 +232,29 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
             }
 
             val gasolineras = actuales.gasolineras
-            val seleccionada = gasolineras.firstOrNull { it.id == gasolineraSeleccionadaId }
+            val seleccionada = gasolineraSeleccionadaId?.let { id ->
+                gasolineras.firstOrNull { it.id == id }
+            }
             Column(modifier.fillMaxSize().padding(innerPadding)) {
                 when (pantalla) {
                     "inicio" -> PantallaInicio(gasolineras, actuales.evaluaciones, onIr = { pantalla = it })
 
-                    "catalogo" -> PantallaCatalogo(
-                        listaGasolineras = gasolineras,
-                        listaReportes = actuales.reportes,
-                        listaEvaluaciones = actuales.evaluaciones,
-                        actualizando = actualizando,
-                        mensajeActualizacion = mensajeActualizacion,
-                        onActualizar = ::actualizarPrecios,
-                        onVerDetalle = { gasolinera ->
-                            gasolineraSeleccionadaId = gasolinera.id
-                            pantalla = "detalle"
-                        }
-                    )
+                    "catalogo" -> estadoCatalogo.SaveableStateProvider("catalogo") {
+                        PantallaCatalogo(
+                            listaGasolineras = gasolineras,
+                            listaReportes = actuales.reportes,
+                            listaEvaluaciones = actuales.evaluaciones,
+                            actualizando = actualizando,
+                            mensajeActualizacion = mensajeActualizacion,
+                            errorActualizacion = errorActualizacion,
+                            onActualizar = ::actualizarPrecios,
+                            onRegistrar = { pantalla = "registrar" },
+                            onVerDetalle = { gasolinera ->
+                                gasolineraSeleccionadaId = gasolinera.id
+                                pantalla = "detalle"
+                            }
+                        )
+                    }
 
                     "detalle", "editar" -> {
                         if (seleccionada == null) {
@@ -304,6 +265,7 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
                                 gasolinera = seleccionada,
                                 guardando = guardando,
                                 onEditar = { pantalla = "editar" },
+                                onCalcular = { pantalla = "calcular-estacion" },
                                 onEliminar = {
                                     guardar(
                                         "Gasolinera eliminada",
@@ -325,6 +287,7 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
 
                     "registrar" -> PantallaRegistro(guardando = guardando) {
                         guardar("Gasolinera registrada", { repositorio.guardarGasolinera(it) }) {
+                            estadoCatalogo.removeState("catalogo")
                             pantalla = "catalogo"
                         }
                     }
@@ -344,6 +307,7 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
                     }
 
                     "calculadora" -> PantallaCalculadora(gasolineras)
+                    "calcular-estacion" -> PantallaCalculadora(gasolineras, gasolineraInicial = seleccionada)
 
                     "recomendaciones" -> PantallaRecomendaciones(
                         gasolineras, actuales.evaluaciones, actuales.reportes
@@ -356,30 +320,24 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MyTopBarV1(onMenuClick: ()-> Unit){
+private fun BarraGazoSmart(
+    titulo: String,
+    onAbrirMenu: () -> Unit,
+    onVolver: (() -> Unit)?
+) {
     TopAppBar(
-        title = {
-            Text(
-                text = "GAZOSMART",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-        },
+        title = { Text(titulo) },
         navigationIcon = {
-            IconButton(
-                onClick = onMenuClick
-            ) {Icon(
-                imageVector = Icons.Default.Menu,
-                contentDescription = "Abrir menu",
-                tint = Color.Black
-            )
+            IconButton(onClick = onVolver ?: onAbrirMenu) {
+                if (onVolver == null) {
+                    Icon(Icons.Default.Menu, contentDescription = "Abrir menú")
+                } else {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
+                }
             }
         }
     )
-
 }
-
 
 @Preview(showBackground = true)
 @Composable
