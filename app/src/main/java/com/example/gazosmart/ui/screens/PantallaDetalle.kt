@@ -11,7 +11,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,9 +53,14 @@ fun PantallaDetalle(
                 Text("Precios guardados", style = MaterialTheme.typography.titleMedium)
                 PreciosEstacion(gasolinera)
                 val origen = origenPrecio(gasolinera)
-                val fecha = gasolinera.fechaConsulta?.let(::fechaDeConsulta)
+                val fechaConsulta = gasolinera.fechaConsulta
+                val referencia = if (fechaConsulta == null) {
+                    origen
+                } else {
+                    "$origen · consultado el ${fechaDeConsulta(fechaConsulta)}"
+                }
                 Text(
-                    if (fecha == null) origen else "$origen · consultado el $fecha",
+                    referencia,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -67,22 +71,33 @@ fun PantallaDetalle(
             onClick = onCalcular,
             enabled = puedeCalcular && !guardando,
             modifier = Modifier.fillMaxWidth()
-        ) { Text("Calcular carga") }
+        ) { Text("Calcular costo de carga") }
+        if (!puedeCalcular) {
+            Text(
+                if (gasolinera.activa) "Agrega o actualiza los precios para calcular una carga."
+                else "Activa esta gasolinera para usarla en la calculadora.",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Datos de la estación", style = MaterialTheme.typography.titleMedium)
             if (permiso != null) Text("Permiso: $permiso")
             if (gasolinera.marca.isNotBlank()) Text("Marca: ${gasolinera.marca}")
             if (gasolinera.direccion.isNotBlank()) Text("Dirección: ${gasolinera.direccion}")
             if (gasolinera.municipio.isNotBlank()) Text("Municipio: ${gasolinera.municipio}")
+            if (gasolinera.entidadFederativa.isNotBlank()) Text("Estado: ${gasolinera.entidadFederativa}")
             val desvio = gasolinera.distanciaDesvioIdaKm
-            Text(if (desvio == null) "Desvío de ida sin registrar" else "Desvío adicional de ida: $desvio km")
+            Text(if (desvio == null) "Desvío de ida: sin registrar" else "Desvío de ida: $desvio km")
+            if (permiso != null && gasolinera.municipio.isNotBlank()) {
+                Text(
+                    "El municipio de una estación importada puede estimarse con datos del INEGI.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
 
-        OutlinedButton(
-            onClick = onEditar,
-            enabled = !guardando,
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Editar gasolinera") }
+        TextButton(onClick = onEditar, enabled = !guardando) { Text("Editar gasolinera") }
 
         if (permiso == null) {
             TextButton(onClick = { confirmarEliminar = true }, enabled = !guardando) {

@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.gazosmart.EstadisticasPrecios
 import com.example.gazosmart.estadisticasPrecios
 import com.example.gazosmart.mejorEvaluadas
 import com.example.gazosmart.model.EvaluacionServicio
@@ -33,7 +34,11 @@ fun PantallaInicio(
 ) {
     val activas = remember(listaGasolineras) { listaGasolineras.count { it.activa } }
     val porCombustible = remember(listaGasolineras) {
-        combustiblesDisponibles.associateWith { estadisticasPrecios(listaGasolineras, it) }
+        val estadisticas = mutableMapOf<String, EstadisticasPrecios?>()
+        for (combustible in combustiblesDisponibles) {
+            estadisticas[combustible] = estadisticasPrecios(listaGasolineras, combustible)
+        }
+        estadisticas
     }
     val hayEstadisticas = porCombustible.values.any { it != null }
     val mejores = remember(listaGasolineras, listaEvaluaciones) {
@@ -50,7 +55,7 @@ fun PantallaInicio(
                 Text("Buscar gasolinera")
             }
             OutlinedButton(onClick = { onIr("comparador") }, modifier = Modifier.fillMaxWidth()) {
-                Text("Comparar precios")
+                Text("Comparar precios por litro")
             }
             TextButton(onClick = { onIr("registrar") }) { Text("Registrar gasolinera") }
         }
@@ -63,7 +68,7 @@ fun PantallaInicio(
             )
             Text(
                 if (hayEstadisticas) "Precios disponibles de las estaciones activas."
-                else "Sin precios disponibles. Puedes actualizarlos desde el catálogo.",
+                else "En Buscar gasolinera puedes descargar precios o agregar una estación manualmente.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -89,7 +94,9 @@ fun PantallaInicio(
             if (mejores.isEmpty()) {
                 Text("Sin evaluaciones")
             } else {
-                mejores.forEach { Text(it.nombre) }
+                for (gasolinera in mejores) {
+                    Text(gasolinera.nombre)
+                }
             }
         }
     }

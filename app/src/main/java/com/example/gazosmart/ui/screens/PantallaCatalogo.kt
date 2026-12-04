@@ -17,12 +17,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -65,23 +67,49 @@ fun PantallaCatalogo(
     var saturacion by rememberSaveable { mutableStateOf("Todas") }
     var mostrarFiltros by rememberSaveable { mutableStateOf(false) }
 
-    val filtrosActivos = listOfNotNull(
-        combustible.takeIf { it != "Todos" },
-        estado.takeIf { it != "Todas" },
-        saturacion.takeIf { it != "Todas" }?.let { "Saturación ${it.lowercase()}" }
-    )
+    val filtrosActivos = mutableListOf<String>()
+    if (combustible != "Todos") filtrosActivos.add(combustible)
+    if (estado != "Todas") filtrosActivos.add(estado)
+    if (saturacion != "Todas") filtrosActivos.add("Saturación ${saturacion.lowercase()}")
+    fun limpiarFiltros() {
+        combustible = "Todos"
+        estado = "Todas"
+        saturacion = "Todas"
+    }
     val reportes = remember(listaReportes) { ultimosReportes(listaReportes) }
     val estacionesEvaluadas = remember(listaEvaluaciones) {
-        listaEvaluaciones.map { it.gasolineraID }.toSet()
+        val ids = mutableSetOf<Int>()
+        for (evaluacion in listaEvaluaciones) {
+            ids.add(evaluacion.gasolineraID)
+        }
+        ids
     }
     val ultimaConsulta = remember(listaGasolineras) {
-        listaGasolineras.mapNotNull { it.fechaConsulta }.maxOrNull()
+        var ultimaFecha: Long? = null
+        for (gasolinera in listaGasolineras) {
+            val fecha = gasolinera.fechaConsulta
+            if (fecha != null && (ultimaFecha == null || fecha > ultimaFecha)) {
+                ultimaFecha = fecha
+            }
+        }
+        ultimaFecha
     }
     val catalogoVacio = listaGasolineras.isEmpty()
     val resultados = remember(listaGasolineras, reportes, busqueda, combustible, estado, saturacion) {
-        listaGasolineras.filter { gasolinera ->
-            coincideFiltros(gasolinera, busqueda.trim(), combustible, estado, saturacion, reportes[gasolinera.id])
+        val estacionesEncontradas = mutableListOf<Gasolinera>()
+        val textoBuscado = busqueda.trim()
+        for (gasolinera in listaGasolineras) {
+            val coincide = coincideFiltros(
+                gasolinera = gasolinera,
+                busqueda = textoBuscado,
+                combustible = combustible,
+                estado = estado,
+                saturacion = saturacion,
+                reporte = reportes[gasolinera.id]
+            )
+            if (coincide) estacionesEncontradas.add(gasolinera)
         }
+        estacionesEncontradas
     }
 
     if (mostrarFiltros) {
@@ -96,7 +124,9 @@ fun PantallaCatalogo(
                     SelectorFiltro("Combustible", combustible, listOf("Todos") + combustiblesDisponibles) {
                         combustible = it
                     }
-                    SelectorFiltro("Estado", estado, listOf("Todas", "Activas", "Inactivas")) { estado = it }
+                    SelectorFiltro("Estado en el catálogo", estado, listOf("Todas", "Activas", "Inactivas")) {
+                        estado = it
+                    }
                     SelectorFiltro("Saturación", saturacion, listOf("Todas", "Baja", "Media", "Alta")) { saturacion = it }
                 }
             },
@@ -106,11 +136,7 @@ fun PantallaCatalogo(
             dismissButton = {
                 TextButton(
                     enabled = filtrosActivos.isNotEmpty(),
-                    onClick = {
-                        combustible = "Todos"
-                        estado = "Todas"
-                        saturacion = "Todas"
-                    }
+                    onClick = ::limpiarFiltros
                 ) { Text("Limpiar filtros") }
             }
         )
@@ -126,8 +152,15 @@ fun PantallaCatalogo(
                 OutlinedTextField(
                     value = busqueda,
                     onValueChange = { busqueda = it },
-                    label = { Text("Nombre, municipio o permiso") },
+                    label = { Text("Nombre o municipio") },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (busqueda.isNotEmpty()) {
+                            IconButton(onClick = { busqueda = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = "Borrar búsqueda")
+                            }
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
@@ -136,7 +169,9 @@ fun PantallaCatalogo(
                         Text(if (filtrosActivos.isEmpty()) "Filtros" else "Filtros (${filtrosActivos.size})")
                     }
                     if (!catalogoVacio) {
-                        TextButton(onClick = onActualizar, enabled = !actualizando) { Text("Actualizar precios") }
+                        TextButton(onClick = onActualizar, enabled = !actualizando) {
+                            Text("Actualizar precios")
+                        }
                     }
                 }
                 if (filtrosActivos.isNotEmpty()) {
@@ -144,7 +179,7 @@ fun PantallaCatalogo(
                 }
                 if (ultimaConsulta != null) {
                     Text(
-                        "CNE · Última consulta: ${fechaDeConsulta(ultimaConsulta)}",
+                        "Precios CNE consultados el ${fechaDeConsulta(ultimaConsulta)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -186,37 +221,52 @@ fun PantallaCatalogo(
                     },
                     style = MaterialTheme.typography.labelLarge
                 )
+                if (resultados.isEmpty() && filtrosActivos.isNotEmpty()) {
+                    TextButton(onClick = ::limpiarFiltros) { Text("Limpiar filtros") }
+                } else if (resultados.isEmpty()) {
+                    Text("Prueba con otro nombre o municipio.", style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
 
         items(resultados, key = { it.id }) { gasolinera ->
             val reporte = reportes[gasolinera.id]
-            val avisos = listOfNotNull(
-                "Sin evaluaciones".takeIf { gasolinera.id !in estacionesEvaluadas },
-                "Sin reporte reciente".takeIf { reporte == null || !esReporteReciente(reporte.fechaHora) }
-            )
+            val estadoGasolinera = if (gasolinera.activa) "Activa en el catálogo" else "Inactiva"
+            val avisos = mutableListOf<String>()
+            if (gasolinera.id !in estacionesEvaluadas) {
+                avisos.add("Sin evaluaciones")
+            }
+            if (reporte == null || !esReporteReciente(reporte.fechaHora)) {
+                avisos.add("Sin reporte reciente")
+            }
+
+            var lugar = gasolinera.municipio
+            val entidad = gasolinera.entidadFederativa
+            if (entidad.isNotBlank() && !entidad.equals(lugar, ignoreCase = true)) {
+                lugar = if (lugar.isBlank()) entidad else "$lugar, $entidad"
+            }
             OutlinedCard(onClick = { onVerDetalle(gasolinera) }, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(gasolinera.nombre, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
                     }
+                    if (lugar.isNotBlank()) {
+                        Text(lugar, style = MaterialTheme.typography.bodyMedium)
+                    }
                     PreciosEstacion(gasolinera)
                     Text(
-                        listOfNotNull(
-                            origenPrecio(gasolinera),
-                            gasolinera.permiso,
-                            gasolinera.municipio.takeIf { it.isNotBlank() }
-                        ).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
+                        "$estadoGasolinera · ${origenPrecio(gasolinera)}",
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Text(
-                        (listOf(if (gasolinera.activa) "Activa en el catálogo" else "Inactiva") + avisos)
-                            .joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (avisos.isNotEmpty()) {
+                        Text(
+                            avisos.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -238,7 +288,7 @@ private fun SelectorFiltro(
                 Text(seleccionado)
             }
             DropdownMenu(expanded = abierto, onDismissRequest = { abierto = false }) {
-                opciones.forEach { opcion ->
+                for (opcion in opciones) {
                     DropdownMenuItem(
                         text = { Text(opcion) },
                         onClick = {

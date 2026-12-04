@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -11,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,12 +50,11 @@ fun PantallaServicio(
     Column (
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-
-        Text("Evaluaciones de servicio")
 
         if (listaGasolineras.isEmpty()) {
             Text("No hay gasolineras registradas")
@@ -61,7 +62,7 @@ fun PantallaServicio(
 
             SelectorGasolinera(listaGasolineras, seleccionada) { gasolineraID = it.id }
 
-            Text("Calificaciones de 1 a 5")
+            Text("Califica de 1 a 5", style = MaterialTheme.typography.titleMedium)
 
             OutlinedTextField(
                 value = atencion,
@@ -106,7 +107,8 @@ fun PantallaServicio(
             OutlinedTextField(
                 value = fecha,
                 onValueChange = { fecha = it },
-                label = { Text("Fecha (yyyy-MM-dd)") },
+                label = { Text("Fecha de la visita (AAAA-MM-DD)") },
+                placeholder = { Text("2026-12-01") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )

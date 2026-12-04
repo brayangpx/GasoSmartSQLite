@@ -3,6 +3,7 @@ package com.example.gazosmart
 import com.example.gazosmart.model.EvaluacionServicio
 import com.example.gazosmart.model.Gasolinera
 import com.example.gazosmart.model.ReporteSaturacion
+import java.text.Normalizer
 import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -20,10 +21,19 @@ fun validarGasolinera(gasolinera: Gasolinera): Boolean {
         precios.all { it.isFinite() && it > 0 }
 }
 
-fun coincideBusqueda(gasolinera: Gasolinera, busqueda: String): Boolean =
-    gasolinera.nombre.contains(busqueda, ignoreCase = true) ||
-        gasolinera.municipio.contains(busqueda, ignoreCase = true) ||
-        gasolinera.permiso?.contains(busqueda, ignoreCase = true) == true
+private val tildes = Regex("\\p{M}+")
+
+internal fun normalizarBusqueda(texto: String): String {
+    if (texto.all { it.code < 128 }) return texto
+    return Normalizer.normalize(texto, Normalizer.Form.NFD).replace(tildes, "")
+}
+
+fun coincideBusqueda(gasolinera: Gasolinera, busqueda: String): Boolean {
+    if (busqueda.isBlank()) return true
+    val texto = normalizarBusqueda(busqueda.trim())
+    return normalizarBusqueda(gasolinera.nombre).contains(texto, ignoreCase = true) ||
+        normalizarBusqueda(gasolinera.municipio).contains(texto, ignoreCase = true)
+}
 
 fun coincideFiltros(
     gasolinera: Gasolinera,

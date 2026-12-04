@@ -17,6 +17,12 @@ interface GasolineraDao {
     @Query("SELECT * FROM gasolineras WHERE permiso IS NOT NULL")
     suspend fun listarImportadas(): List<Gasolinera>
 
+    @Query(
+        "SELECT * FROM gasolineras WHERE permiso IS NOT NULL " +
+            "AND (TRIM(municipio) = '' OR TRIM(entidadFederativa) = '')"
+    )
+    suspend fun listarUbicacionesPendientes(): List<Gasolinera>
+
     @Query("SELECT * FROM gasolineras WHERE id = :id")
     suspend fun buscar(id: Int): Gasolinera?
 

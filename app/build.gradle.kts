@@ -40,6 +40,7 @@ android {
     buildFeatures {
         compose = true
     }
+    sourceSets["androidTest"].assets.directories.add("schemas")
 }
 
 dependencies {

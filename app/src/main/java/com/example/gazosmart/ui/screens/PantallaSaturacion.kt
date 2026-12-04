@@ -34,12 +34,11 @@ fun PantallaSaturacion(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-
-        Text("Saturación de gasolineras")
 
         if (listaGasolineras.isEmpty()) {
 
@@ -49,6 +48,7 @@ fun PantallaSaturacion(
 
             SelectorGasolinera(listaGasolineras, seleccionada) { gasolineraID = it.id }
 
+            Text("Registrar lo que observaste", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 value = vehiculos,
                 onValueChange = {
@@ -142,7 +142,7 @@ fun PantallaSaturacion(
                     Text("Vehículos en espera: ${reporte.vehiculosEnEspera}")
 
                     Text("Espera estimada: ${reporte.esperaMinutos} minutos")
-                    Text("Nivel: ${clasificarSaturacion(reporte.vehiculosEnEspera)}")
+                    Text("Nivel de saturación: ${clasificarSaturacion(reporte.vehiculosEnEspera)}")
 
                     Text("Fecha y hora: ${reporte.fechaHora}")
 

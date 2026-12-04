@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -30,7 +30,7 @@ internal fun SelectorGasolinera(
     onSeleccionar: (Gasolinera) -> Unit
 ) {
     var abierto by remember { mutableStateOf(false) }
-    Button(onClick = { abierto = true }, modifier = Modifier.fillMaxWidth()) {
+    OutlinedButton(onClick = { abierto = true }, modifier = Modifier.fillMaxWidth()) {
         Text(seleccionada?.nombre ?: "Seleccionar gasolinera")
     }
     if (abierto) {
@@ -46,14 +46,16 @@ internal fun SelectorGasolinera(
                     OutlinedTextField(
                         value = busqueda,
                         onValueChange = { busqueda = it },
-                        label = { Text("Nombre, municipio o permiso") },
+                        label = { Text("Nombre o municipio") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     LazyColumn(modifier = Modifier.height(200.dp)) {
                         if (resultados.isEmpty()) item { Text("Sin resultados") }
                         items(resultados, key = { it.id }) { gasolinera ->
-                            val identificador = gasolinera.permiso ?: gasolinera.municipio
+                            val identificador = listOf(gasolinera.municipio, gasolinera.permiso.orEmpty())
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · ")
                             ListItem(
                                 headlineContent = { Text(gasolinera.nombre) },
                                 supportingContent = { Text(identificador) },

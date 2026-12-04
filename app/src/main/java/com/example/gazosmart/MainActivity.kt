@@ -59,7 +59,10 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val repositorio by lazy {
-        GasolineraRepository(GasoSmartDatabase.obtener(applicationContext))
+        GasolineraRepository(
+            db = GasoSmartDatabase.obtener(applicationContext),
+            contexto = applicationContext
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -81,17 +84,6 @@ fun Greeting(name: String, modifier: Modifier = Modifier) {
         modifier = modifier
     )
 }
-
-private val destinosMenu = mapOf(
-    "inicio" to "Inicio",
-    "catalogo" to "Catálogo",
-    "registrar" to "Registrar gasolinera",
-    "comparador" to "Comparador de precios",
-    "servicio" to "Servicio",
-    "saturacion" to "Saturación",
-    "calculadora" to "Calculadora",
-    "recomendaciones" to "Recomendaciones"
-)
 
 @Composable
 fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Modifier) {
@@ -115,10 +107,16 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
         else -> null
     }
     val titulo = when (pantalla) {
+        "catalogo" -> "Catálogo"
+        "registrar" -> "Registrar gasolinera"
+        "comparador" -> "Comparador de precios"
+        "servicio" -> "Evaluaciones"
+        "saturacion" -> "Reportes de espera"
+        "calculadora", "calcular-estacion" -> "Calculadora"
+        "recomendaciones" -> "Recomendaciones"
         "detalle" -> "Detalle de la gasolinera"
         "editar" -> "Editar gasolinera"
-        "calcular-estacion" -> "Calculadora"
-        else -> destinosMenu.getValue(pantalla)
+        else -> "Inicio"
     }
     BackHandler(enabled = volverA != null && drawerState.isClosed) {
         if (volverA != null) pantalla = volverA
@@ -127,6 +125,7 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
     LaunchedEffect(repositorio, intentoCarga) {
         errorCarga = false
         try {
+            repositorio.completarMunicipiosGuardados()
             repositorio.observarDatos().collect { datos = it }
         } catch (e: CancellationException) {
             throw e
@@ -195,16 +194,77 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
                     modifier = Modifier.padding(16.dp),
                     style = MaterialTheme.typography.titleLarge
                 )
-                for ((destino, etiqueta) in destinosMenu) {
-                    NavigationDrawerItem(
-                        label = { Text(etiqueta) },
-                        selected = pantalla == destino,
-                        onClick = {
-                            pantalla = destino
-                            scope.launch { drawerState.close() }
-                        }
-                    )
-                }
+                NavigationDrawerItem(
+                    label = { Text("Inicio") },
+                    selected = pantalla == "inicio",
+                    onClick = {
+                        pantalla = "inicio"
+                        scope.launch { drawerState.close() }
+                    }
+                )
+
+                NavigationDrawerItem(
+                    label = { Text("Catálogo") },
+                    selected = pantalla == "catalogo",
+                    onClick = {
+                        pantalla = "catalogo"
+                        scope.launch { drawerState.close() }
+                    }
+                )
+
+                NavigationDrawerItem(
+                    label = { Text("Registrar gasolinera") },
+                    selected = pantalla == "registrar",
+                    onClick = {
+                        pantalla = "registrar"
+                        scope.launch { drawerState.close() }
+                    }
+                )
+
+                NavigationDrawerItem(
+                    label = { Text("Comparador de precios") },
+                    selected = pantalla == "comparador",
+                    onClick = {
+                        pantalla = "comparador"
+                        scope.launch { drawerState.close() }
+                    }
+                )
+
+                NavigationDrawerItem(
+                    label = { Text("Evaluaciones de servicio") },
+                    selected = pantalla == "servicio",
+                    onClick = {
+                        pantalla = "servicio"
+                        scope.launch { drawerState.close() }
+                    }
+                )
+
+                NavigationDrawerItem(
+                    label = { Text("Reportes de espera") },
+                    selected = pantalla == "saturacion",
+                    onClick = {
+                        pantalla = "saturacion"
+                        scope.launch { drawerState.close() }
+                    }
+                )
+
+                NavigationDrawerItem(
+                    label = { Text("Calculadora") },
+                    selected = pantalla == "calculadora",
+                    onClick = {
+                        pantalla = "calculadora"
+                        scope.launch { drawerState.close() }
+                    }
+                )
+
+                NavigationDrawerItem(
+                    label = { Text("Recomendaciones") },
+                    selected = pantalla == "recomendaciones",
+                    onClick = {
+                        pantalla = "recomendaciones"
+                        scope.launch { drawerState.close() }
+                    }
+                )
             }
         }
     ) {
@@ -213,8 +273,14 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
             topBar = {
                 BarraGazoSmart(
                     titulo = titulo,
-                    onVolver = volverA?.let { destino -> { pantalla = destino } },
-                    onAbrirMenu = { scope.launch { drawerState.open() } }
+                    puedeVolver = volverA != null,
+                    onNavegar = {
+                        if (volverA != null) {
+                            pantalla = volverA
+                        } else {
+                            scope.launch { drawerState.open() }
+                        }
+                    }
                 )
             }
         ) { innerPadding ->
@@ -232,12 +298,18 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
             }
 
             val gasolineras = actuales.gasolineras
-            val seleccionada = gasolineraSeleccionadaId?.let { id ->
-                gasolineras.firstOrNull { it.id == id }
+            val seleccionada = if (gasolineraSeleccionadaId == null) {
+                null
+            } else {
+                gasolineras.firstOrNull { gasolinera -> gasolinera.id == gasolineraSeleccionadaId }
             }
             Column(modifier.fillMaxSize().padding(innerPadding)) {
                 when (pantalla) {
-                    "inicio" -> PantallaInicio(gasolineras, actuales.evaluaciones, onIr = { pantalla = it })
+                    "inicio" -> PantallaInicio(
+                        listaGasolineras = gasolineras,
+                        listaEvaluaciones = actuales.evaluaciones,
+                        onIr = { destino -> pantalla = destino }
+                    )
 
                     "catalogo" -> estadoCatalogo.SaveableStateProvider("catalogo") {
                         PantallaCatalogo(
@@ -247,7 +319,7 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
                             actualizando = actualizando,
                             mensajeActualizacion = mensajeActualizacion,
                             errorActualizacion = errorActualizacion,
-                            onActualizar = ::actualizarPrecios,
+                            onActualizar = { actualizarPrecios() },
                             onRegistrar = { pantalla = "registrar" },
                             onVerDetalle = { gasolinera ->
                                 gasolineraSeleccionadaId = gasolinera.id
@@ -292,25 +364,34 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
                         }
                     }
 
-                    "comparador" -> PantallaComparador(gasolineras)
+                    "comparador" -> PantallaComparador(listaGasolineras = gasolineras)
 
                     "servicio" -> PantallaServicio(
-                        gasolineras, actuales.evaluaciones, guardando
+                        listaGasolineras = gasolineras,
+                        listaEvaluaciones = actuales.evaluaciones,
+                        guardando = guardando
                     ) { evaluacion, alGuardar ->
                         guardar("Evaluación registrada", { repositorio.guardarEvaluacion(evaluacion) }, alGuardar)
                     }
 
                     "saturacion" -> PantallaSaturacion(
-                        gasolineras, actuales.reportes, guardando
+                        listaGasolineras = gasolineras,
+                        listaReportes = actuales.reportes,
+                        guardando = guardando
                     ) { reporte, alGuardar ->
                         guardar("Reporte registrado", { repositorio.guardarReporte(reporte) }, alGuardar)
                     }
 
-                    "calculadora" -> PantallaCalculadora(gasolineras)
-                    "calcular-estacion" -> PantallaCalculadora(gasolineras, gasolineraInicial = seleccionada)
+                    "calculadora" -> PantallaCalculadora(listaGasolineras = gasolineras)
+                    "calcular-estacion" -> PantallaCalculadora(
+                        listaGasolineras = gasolineras,
+                        gasolineraInicial = seleccionada
+                    )
 
                     "recomendaciones" -> PantallaRecomendaciones(
-                        gasolineras, actuales.evaluaciones, actuales.reportes
+                        listaGasolineras = gasolineras,
+                        listaEvaluaciones = actuales.evaluaciones,
+                        listaReportes = actuales.reportes
                     )
                 }
             }
@@ -322,17 +403,17 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
 @Composable
 private fun BarraGazoSmart(
     titulo: String,
-    onAbrirMenu: () -> Unit,
-    onVolver: (() -> Unit)?
+    puedeVolver: Boolean,
+    onNavegar: () -> Unit
 ) {
     TopAppBar(
         title = { Text(titulo) },
         navigationIcon = {
-            IconButton(onClick = onVolver ?: onAbrirMenu) {
-                if (onVolver == null) {
-                    Icon(Icons.Default.Menu, contentDescription = "Abrir menú")
-                } else {
+            IconButton(onClick = onNavegar) {
+                if (puedeVolver) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
+                } else {
+                    Icon(Icons.Default.Menu, contentDescription = "Abrir menú")
                 }
             }
         }

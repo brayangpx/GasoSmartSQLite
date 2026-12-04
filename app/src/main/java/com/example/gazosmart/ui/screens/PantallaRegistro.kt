@@ -5,11 +5,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -48,6 +50,9 @@ fun PantallaRegistro(
     var municipio by remember(gasolineraEditar?.id) {
         mutableStateOf(gasolineraEditar?.municipio ?: "")
     }
+    var entidadFederativa by remember(gasolineraEditar?.id) {
+        mutableStateOf(gasolineraEditar?.entidadFederativa ?: "")
+    }
 
     var precioRegular by remember(gasolineraEditar?.id) {
         mutableStateOf(
@@ -81,11 +86,12 @@ fun PantallaRegistro(
 
 
     Column(
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier.fillMaxSize().imePadding()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        Text("Datos de la estación", style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(
             value = nombre,
             onValueChange = {nombre=it},
@@ -98,7 +104,7 @@ fun PantallaRegistro(
         OutlinedTextField(
             value = marca,
             onValueChange = { marca = it },
-            label = { Text("Marca") },
+            label = { Text("Marca (opcional)") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
         )
@@ -117,11 +123,19 @@ fun PantallaRegistro(
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
         )
+        OutlinedTextField(
+            value = entidadFederativa,
+            onValueChange = { entidadFederativa = it },
+            label = { Text("Estado (opcional)") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
 
         if (importada) {
             Text("Los precios de esta estación se actualizan desde la CNE.")
         } else {
-            Text("Ingresa al menos un precio")
+            Text("Precios por litro (MXN)", style = MaterialTheme.typography.titleMedium)
+            Text("Ingresa el precio de al menos un combustible.", style = MaterialTheme.typography.bodyMedium)
 
             OutlinedTextField(
                 value = precioRegular,
@@ -161,6 +175,7 @@ fun PantallaRegistro(
             value = desvio,
             onValueChange = { desvio = it },
             label = { Text("Desvío de ida en km (opcional)") },
+            supportingText = { Text("Kilómetros de ida que agregas a tu recorrido habitual al pasar por la estación.") },
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Decimal
             ),
@@ -214,6 +229,7 @@ fun PantallaRegistro(
                         marca = marca.trim(),
                         direccion = direccion.trim(),
                         municipio = municipio.trim(),
+                        entidadFederativa = entidadFederativa.trim(),
                         precioRegular = regular,
                         precioPremium = premium,
                         precioDiesel = diesel,

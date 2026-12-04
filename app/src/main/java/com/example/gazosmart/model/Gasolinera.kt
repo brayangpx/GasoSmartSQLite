@@ -1,5 +1,6 @@
 package com.example.gazosmart.model
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -20,5 +21,6 @@ data class Gasolinera(
     val latitud: Double? = null,
     val longitud: Double? = null,
     val fechaConsulta: Long? = null,
-    val preciosPorConfirmar: String = ""
+    val preciosPorConfirmar: String = "",
+    @ColumnInfo(defaultValue = "''") val entidadFederativa: String = ""
 )

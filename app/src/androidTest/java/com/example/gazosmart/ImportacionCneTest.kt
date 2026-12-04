@@ -107,7 +107,7 @@ class ImportacionCneTest {
             }
 
             conBase { db ->
-                val repo = GasolineraRepository(db, sinInternet)
+                val repo = GasolineraRepository(db, descargar = sinInternet)
                 val guardados = repo.observarDatos().first()
                 val gasolinera = guardados.gasolineras.single()
                 assertEquals(idImportada, gasolinera.id)

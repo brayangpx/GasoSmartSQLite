@@ -1,5 +1,6 @@
 package com.example.gazosmart.data
 
+import android.content.Context
 import androidx.room.withTransaction
 import com.example.gazosmart.model.EvaluacionServicio
 import com.example.gazosmart.model.Gasolinera
@@ -7,6 +8,7 @@ import com.example.gazosmart.model.ReporteSaturacion
 import com.example.gazosmart.validarEvaluacion
 import com.example.gazosmart.validarGasolinera
 import com.example.gazosmart.validarReporte
+import com.example.gazosmart.normalizarBusqueda
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -22,9 +24,14 @@ data class ResultadoActualizacion(val estaciones: Int, val estacionesConPreciosP
 
 class GasolineraRepository internal constructor(
     private val db: GasoSmartDatabase,
+    private val cargarMunicipios: suspend () -> Map<String, MunicipioEstacion> = { emptyMap() },
     private val descargar: suspend () -> List<PreciosEstacionCne>
 ) {
-    constructor(db: GasoSmartDatabase) : this(db, CneApi()::descargar)
+    constructor(db: GasoSmartDatabase, contexto: Context) : this(
+        db,
+        CatalogoMunicipios(contexto.applicationContext)::cargar,
+        CneApi()::descargar
+    )
 
     private val gasolineras = db.gasolineras()
     private val evaluaciones = db.evaluaciones()
@@ -38,6 +45,22 @@ class GasolineraRepository internal constructor(
                 }
             }
 
+    suspend fun completarMunicipiosGuardados() {
+        db.withTransaction {
+            val pendientes = gasolineras.listarUbicacionesPendientes()
+            if (pendientes.isEmpty()) return@withTransaction
+
+            val porPermiso = cargarMunicipios()
+            val cambios = mutableListOf<Gasolinera>()
+            for (gasolinera in pendientes) {
+                val permiso = gasolinera.permiso ?: continue
+                val completa = completarUbicacion(gasolinera, porPermiso[permiso])
+                if (completa != gasolinera) cambios.add(completa)
+            }
+            if (cambios.isNotEmpty()) gasolineras.guardarImportadas(cambios)
+        }
+    }
+
     suspend fun guardarGasolinera(gasolinera: Gasolinera) {
         require(validarGasolinera(gasolinera)) { "Verifica los datos de la gasolinera" }
         db.withTransaction {
@@ -49,6 +72,7 @@ class GasolineraRepository internal constructor(
                     marca = gasolinera.marca,
                     direccion = gasolinera.direccion,
                     municipio = gasolinera.municipio,
+                    entidadFederativa = gasolinera.entidadFederativa,
                     distanciaDesvioIdaKm = gasolinera.distanciaDesvioIdaKm,
                     activa = gasolinera.activa
                 )
@@ -74,15 +98,17 @@ class GasolineraRepository internal constructor(
     suspend fun actualizarPrecios(): ResultadoActualizacion {
         val descarga = descargar()
         check(descarga.isNotEmpty())
+        val municipios = cargarMunicipios()
         val fechaConsulta = System.currentTimeMillis()
         return db.withTransaction {
             val existentes = gasolineras.listarImportadas().associateBy { it.permiso }
             val actualizadas = descarga.map { datos ->
                 val estacion = datos.estacion
-                val actual = existentes[estacion.permiso] ?: Gasolinera(
+                val guardada = existentes[estacion.permiso] ?: Gasolinera(
                     nombre = estacion.nombre,
                     permiso = estacion.permiso
                 )
+                val actual = completarUbicacion(guardada, municipios[estacion.permiso])
 
                 val preciosPorConfirmar = datos.precios.filterValues { valores ->
                     valores.size > 1 ||
@@ -112,4 +138,17 @@ class GasolineraRepository internal constructor(
             )
         }
     }
+}
+
+private fun completarUbicacion(gasolinera: Gasolinera, referencia: MunicipioEstacion?): Gasolinera {
+    if (referencia == null) return gasolinera
+
+    val municipio = if (gasolinera.municipio.isBlank()) referencia.nombre else gasolinera.municipio
+    var entidad = gasolinera.entidadFederativa
+    if (entidad.isBlank() && normalizarBusqueda(municipio)
+            .equals(normalizarBusqueda(referencia.nombre), ignoreCase = true)
+    ) {
+        entidad = referencia.entidad
+    }
+    return gasolinera.copy(municipio = municipio, entidadFederativa = entidad)
 }

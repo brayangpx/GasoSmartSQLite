@@ -1,0 +1,138 @@
+package com.example.gazosmart
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.gazosmart.data.CatalogoMunicipios
+import com.example.gazosmart.data.CombustibleCne
+import com.example.gazosmart.data.EstacionCne
+import com.example.gazosmart.data.GasoSmartDatabase
+import com.example.gazosmart.data.GasolineraRepository
+import com.example.gazosmart.data.PreciosEstacionCne
+import com.example.gazosmart.model.Gasolinera
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class UbicacionGasolineraTest {
+    @Test
+    fun migraLaBaseYCompletaElMunicipioSinBorrarDatosLocales() = runBlocking {
+        val contexto = InstrumentationRegistry.getInstrumentation().targetContext
+        val nombreDb = "prueba-municipio-${UUID.randomUUID()}.db"
+        val permiso = "PL/658/EXP/ES/2015"
+        crearBaseAnterior(contexto, nombreDb, permiso)
+
+        val db = Room.databaseBuilder(contexto, GasoSmartDatabase::class.java, nombreDb)
+            .addMigrations(GasoSmartDatabase.MIGRACION_1_2)
+            .build()
+        try {
+            val repositorio = GasolineraRepository(
+                db = db,
+                cargarMunicipios = CatalogoMunicipios(contexto)::cargar,
+                descargar = {
+                    listOf(
+                        PreciosEstacionCne(
+                            EstacionCne(permiso, "Estación CNE", 32.47641, -116.9214),
+                            mapOf(CombustibleCne.REGULAR to setOf(23.75))
+                        )
+                    )
+                }
+            )
+            repositorio.completarMunicipiosGuardados()
+            val datos = repositorio.observarDatos().first()
+            val importada = datos.gasolineras.first { it.permiso == permiso }
+            assertEquals(29, importada.id)
+            assertEquals(21.5, importada.precioRegular)
+            assertEquals(3.0, importada.distanciaDesvioIdaKm)
+            assertEquals("Tijuana", importada.municipio)
+            assertEquals("Baja California", importada.entidadFederativa)
+            assertEquals(29, datos.evaluaciones.single().gasolineraID)
+            assertTrue(coincideBusqueda(importada, "tijuana"))
+            assertTrue(coincideBusqueda(datos.gasolineras.first { it.id == 30 }, "queretaro"))
+
+            repositorio.guardarGasolinera(
+                importada.copy(
+                    municipio = "Corrección local",
+                    entidadFederativa = "Estado local",
+                    distanciaDesvioIdaKm = 2.15
+                )
+            )
+            repositorio.actualizarPrecios()
+            val actualizada = repositorio.observarDatos().first().gasolineras.first { it.id == 29 }
+            assertEquals("Corrección local", actualizada.municipio)
+            assertEquals("Estado local", actualizada.entidadFederativa)
+            assertEquals(23.75, actualizada.precioRegular)
+            assertEquals(2.15, actualizada.distanciaDesvioIdaKm)
+            val recomendacion = checkNotNull(
+                obtenerRecomendacion(
+                    listOf(actualizada), emptyList(), emptyList(),
+                    "Menor costo total", "Regular", 20.0, 10.0
+                )
+            )
+            assertEquals(importada.id, recomendacion.gasolineras.single().id)
+        } finally {
+            db.close()
+            contexto.deleteDatabase(nombreDb)
+        }
+    }
+
+    @Test
+    fun buscaSoloPorNombreOMunicipio() {
+        val gasolinera = Gasolinera(
+            nombre = "Estación Hipódromo",
+            municipio = "Tijuana",
+            entidadFederativa = "Baja California",
+            permiso = "PL/658/EXP/ES/2015"
+        )
+        assertTrue(coincideBusqueda(gasolinera, "hipodromo"))
+        assertTrue(coincideBusqueda(gasolinera, "TIJUANA"))
+        assertFalse(coincideBusqueda(gasolinera, "Baja California"))
+        assertFalse(coincideBusqueda(gasolinera, "PL/658"))
+    }
+
+    private fun crearBaseAnterior(contexto: Context, nombre: String, permiso: String) {
+        val recurso = "com.example.gazosmart.data.GasoSmartDatabase/1.json"
+        val archivo = InstrumentationRegistry.getInstrumentation().context.assets.open(recurso)
+        val esquema = archivo.bufferedReader().use {
+            JSONObject(it.readText()).getJSONObject("database")
+        }
+        contexto.openOrCreateDatabase(nombre, Context.MODE_PRIVATE, null).use { db ->
+            val tablas = esquema.getJSONArray("entities")
+            for (i in 0 until tablas.length()) {
+                val tabla = tablas.getJSONObject(i)
+                val nombreTabla = tabla.getString("tableName")
+                db.execSQL(tabla.getString("createSql").replace("\${TABLE_NAME}", nombreTabla))
+                val indices = tabla.optJSONArray("indices") ?: continue
+                for (j in 0 until indices.length()) {
+                    val sql = indices.getJSONObject(j).getString("createSql")
+                    db.execSQL(sql.replace("\${TABLE_NAME}", nombreTabla))
+                }
+            }
+            val consultas = esquema.getJSONArray("setupQueries")
+            for (i in 0 until consultas.length()) db.execSQL(consultas.getString(i))
+            db.execSQL(
+                "INSERT INTO gasolineras (id, nombre, marca, direccion, municipio, permiso, " +
+                    "activa, preciosPorConfirmar, precioRegular, distanciaDesvioIdaKm) " +
+                    "VALUES (29, 'CNE', '', '', '', ?, 1, '', 21.5, 3)",
+                arrayOf(permiso)
+            )
+            db.execSQL(
+                "INSERT INTO gasolineras (id, nombre, marca, direccion, municipio, activa, preciosPorConfirmar) " +
+                    "VALUES (30, 'Manual', '', 'Calle 1', 'Querétaro', 1, '')"
+            )
+            db.execSQL(
+                "INSERT INTO evaluaciones_servicio (gasolineraID, atencion, limpieza, rapidez, comentario, fecha) " +
+                    "VALUES (29, 4, 5, 4, '', '2026-12-02')"
+            )
+            db.version = 1
+        }
+    }
+}

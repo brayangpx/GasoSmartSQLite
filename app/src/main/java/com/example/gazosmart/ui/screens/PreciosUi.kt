@@ -42,25 +42,43 @@ internal fun SelectorCombustible(seleccionado: String, onSeleccionar: (String) -
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ResumenPrecios(datos: EstadisticasPrecios) {
-    ImportesPorLitro(
-        listOf("Mínimo" to datos.minimo, "Promedio" to datos.promedio, "Máximo" to datos.maximo)
-    )
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        PrecioPorLitro("Mínimo", datos.minimo)
+        PrecioPorLitro("Promedio", datos.promedio)
+        PrecioPorLitro("Máximo", datos.maximo)
+    }
+    UnidadPorLitro()
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PreciosEstacion(gasolinera: Gasolinera) {
-    val precios = listOfNotNull(
-        gasolinera.precioRegular?.let { "Regular" to it },
-        gasolinera.precioPremium?.let { "Premium" to it },
-        gasolinera.precioDiesel?.let { "Diésel" to it }
-    )
-    if (precios.isEmpty()) {
+    val regular = gasolinera.precioRegular
+    val premium = gasolinera.precioPremium
+    val diesel = gasolinera.precioDiesel
+
+    if (regular == null && premium == null && diesel == null) {
         Text("Sin precios guardados", style = MaterialTheme.typography.bodyMedium)
     } else {
-        ImportesPorLitro(precios)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (regular != null) PrecioPorLitro("Regular", regular, destacar = true)
+            if (premium != null) PrecioPorLitro("Premium", premium, destacar = true)
+            if (diesel != null) PrecioPorLitro("Diésel", diesel, destacar = true)
+        }
+        UnidadPorLitro()
     }
+
     if (gasolinera.preciosPorConfirmar.isNotBlank()) {
         Text(
             "Precios por confirmar: ${gasolinera.preciosPorConfirmar}",
@@ -70,21 +88,19 @@ internal fun PreciosEstacion(gasolinera: Gasolinera) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ImportesPorLitro(precios: List<Pair<String, Double>>) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        for ((etiqueta, precio) in precios) {
-            Column {
-                Text(etiqueta, style = MaterialTheme.typography.labelMedium)
-                Text(importeMxn(precio), style = MaterialTheme.typography.titleMedium)
-            }
-        }
+private fun PrecioPorLitro(etiqueta: String, precio: Double, destacar: Boolean = false) {
+    Column {
+        Text(etiqueta, style = MaterialTheme.typography.labelMedium)
+        Text(
+            importeMxn(precio),
+            style = if (destacar) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium
+        )
     }
+}
+
+@Composable
+private fun UnidadPorLitro() {
     Text(
         "MXN por litro",
         style = MaterialTheme.typography.bodySmall,

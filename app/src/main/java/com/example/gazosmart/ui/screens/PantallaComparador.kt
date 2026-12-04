@@ -37,10 +37,15 @@ fun PantallaComparador(listaGasolineras: List<Gasolinera>) {
         estadisticasPrecios(listaGasolineras, combustible)
     }
     val ordenadas = remember(listaGasolineras, combustible) {
-        listaGasolineras.filter { it.activa }
-            .mapNotNull { gasolinera ->
-                precioCombustible(gasolinera, combustible)?.let { gasolinera to it }
-            }.sortedBy { it.second }
+        val estacionesConPrecio = mutableListOf<Pair<Gasolinera, Double>>()
+        for (gasolinera in listaGasolineras) {
+            val precio = precioCombustible(gasolinera, combustible)
+            if (gasolinera.activa && precio != null) {
+                estacionesConPrecio.add(Pair(gasolinera, precio))
+            }
+        }
+        estacionesConPrecio.sortBy { it.second }
+        estacionesConPrecio
     }
 
     LazyColumn(
@@ -76,7 +81,14 @@ fun PantallaComparador(listaGasolineras: List<Gasolinera>) {
                 }
             }
             val visibles = if (soloExtremos) {
-                ordenadas.filter { (_, precio) -> precio == estadisticas.minimo || precio == estadisticas.maximo }
+                val extremos = mutableListOf<Pair<Gasolinera, Double>>()
+                for (entrada in ordenadas) {
+                    val precio = entrada.second
+                    if (precio == estadisticas.minimo || precio == estadisticas.maximo) {
+                        extremos.add(entrada)
+                    }
+                }
+                extremos
             } else {
                 ordenadas
             }
@@ -93,6 +105,9 @@ fun PantallaComparador(listaGasolineras: List<Gasolinera>) {
                     "Por encima del promedio" -> MaterialTheme.colorScheme.error
                     else -> if (oscuro) Color(0xFFE7C86B) else Color(0xFF755900)
                 }
+                val origen = origenPrecio(gasolinera)
+                val permiso = gasolinera.permiso
+                val referencia = if (permiso == null) origen else "$origen · $permiso"
                 OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(gasolinera.nombre, style = MaterialTheme.typography.titleMedium)
@@ -102,7 +117,7 @@ fun PantallaComparador(listaGasolineras: List<Gasolinera>) {
                         }
                         Text(clasificacion, color = color, style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            listOfNotNull(origenPrecio(gasolinera), gasolinera.permiso).joinToString(" · "),
+                            referencia,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
