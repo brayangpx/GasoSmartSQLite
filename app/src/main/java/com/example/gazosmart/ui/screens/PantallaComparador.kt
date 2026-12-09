@@ -4,6 +4,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -29,23 +31,22 @@ import com.example.gazosmart.precioCombustible
 import com.example.gazosmart.semaforoPrecio
 
 @Composable
-fun PantallaComparador(listaGasolineras: List<Gasolinera>) {
-    var combustible by rememberSaveable { mutableStateOf("Regular") }
+fun PantallaComparador(
+    listaGasolineras: List<Gasolinera>,
+    combustibleHabitual: String = "Regular",
+    onVerDetalle: (Gasolinera) -> Unit = {}
+) {
+    var combustible by rememberSaveable(combustibleHabitual) { mutableStateOf(combustibleHabitual) }
     var soloExtremos by rememberSaveable { mutableStateOf(false) }
     val oscuro = isSystemInDarkTheme()
     val estadisticas = remember(listaGasolineras, combustible) {
         estadisticasPrecios(listaGasolineras, combustible)
     }
     val ordenadas = remember(listaGasolineras, combustible) {
-        val estacionesConPrecio = mutableListOf<Pair<Gasolinera, Double>>()
-        for (gasolinera in listaGasolineras) {
-            val precio = precioCombustible(gasolinera, combustible)
-            if (gasolinera.activa && precio != null) {
-                estacionesConPrecio.add(Pair(gasolinera, precio))
-            }
-        }
-        estacionesConPrecio.sortBy { it.second }
-        estacionesConPrecio
+        listaGasolineras
+            .filter { it.activa }
+            .mapNotNull { g -> precioCombustible(g, combustible)?.let { g to it } }
+            .sortedBy { it.second }
     }
 
     LazyColumn(
@@ -55,7 +56,7 @@ fun PantallaComparador(listaGasolineras: List<Gasolinera>) {
     ) {
         item(key = "combustible") {
             Column {
-                Text("Combustible", style = MaterialTheme.typography.labelLarge)
+                Text("Combustible (preseleccionado según tu perfil)", style = MaterialTheme.typography.labelLarge)
                 SelectorCombustible(combustible) { combustible = it }
             }
         }
@@ -65,7 +66,7 @@ fun PantallaComparador(listaGasolineras: List<Gasolinera>) {
             item(key = "resumen") {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Precios del catálogo", style = MaterialTheme.typography.titleMedium)
+                        Text("Precios del catálogo ($combustible)", style = MaterialTheme.typography.titleMedium)
                         ResumenPrecios(estadisticas)
                     }
                 }
@@ -81,14 +82,9 @@ fun PantallaComparador(listaGasolineras: List<Gasolinera>) {
                 }
             }
             val visibles = if (soloExtremos) {
-                val extremos = mutableListOf<Pair<Gasolinera, Double>>()
-                for (entrada in ordenadas) {
-                    val precio = entrada.second
-                    if (precio == estadisticas.minimo || precio == estadisticas.maximo) {
-                        extremos.add(entrada)
-                    }
+                ordenadas.filter { (_, precio) ->
+                    precio == estadisticas.minimo || precio == estadisticas.maximo
                 }
-                extremos
             } else {
                 ordenadas
             }
@@ -105,22 +101,28 @@ fun PantallaComparador(listaGasolineras: List<Gasolinera>) {
                     "Por encima del promedio" -> MaterialTheme.colorScheme.error
                     else -> if (oscuro) Color(0xFFE7C86B) else Color(0xFF755900)
                 }
-                val origen = origenPrecio(gasolinera)
-                val permiso = gasolinera.permiso
-                val referencia = if (permiso == null) origen else "$origen · $permiso"
-                OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedCard(
+                    onClick = { onVerDetalle(gasolinera) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            InsigniaOrigenEstacion(gasolinera)
+                            if (extremo != null) {
+                                Text(
+                                    extremo,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
                         Text(gasolinera.nombre, style = MaterialTheme.typography.titleMedium)
                         Text("${importeMxn(precio)} MXN/L", style = MaterialTheme.typography.headlineSmall)
-                        if (extremo != null) {
-                            Text(extremo, style = MaterialTheme.typography.labelLarge)
-                        }
                         Text(clasificacion, color = color, style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            referencia,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
             }

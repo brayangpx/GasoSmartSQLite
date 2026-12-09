@@ -24,14 +24,14 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class UbicacionGasolineraTest {
     @Test
-    fun migraLaBaseYCompletaElMunicipioSinBorrarDatosLocales() = runBlocking {
+    fun migraLaBaseDesdeV1HastaV3YCompletaElMunicipioSinBorrarDatosLocales() = runBlocking {
         val contexto = InstrumentationRegistry.getInstrumentation().targetContext
         val nombreDb = "prueba-municipio-${UUID.randomUUID()}.db"
         val permiso = "PL/658/EXP/ES/2015"
         crearBaseAnterior(contexto, nombreDb, permiso)
 
         val db = Room.databaseBuilder(contexto, GasoSmartDatabase::class.java, nombreDb)
-            .addMigrations(GasoSmartDatabase.MIGRACION_1_2)
+            .addMigrations(GasoSmartDatabase.MIGRACION_1_2, GasoSmartDatabase.MIGRACION_2_3)
             .build()
         try {
             val repositorio = GasolineraRepository(
@@ -58,22 +58,26 @@ class UbicacionGasolineraTest {
             assertTrue(coincideBusqueda(importada, "tijuana"))
             assertTrue(coincideBusqueda(datos.gasolineras.first { it.id == 30 }, "queretaro"))
 
+            // La estación manual (id = 30) sí puede editarse con ubicación y fotografía
+            val manual = datos.gasolineras.first { it.id == 30 }
             repositorio.guardarGasolinera(
-                importada.copy(
-                    municipio = "Corrección local",
-                    entidadFederativa = "Estado local",
-                    distanciaDesvioIdaKm = 2.15
+                manual.copy(
+                    precioRegular = 22.40,
+                    latitud = 20.5888,
+                    longitud = -100.3899,
+                    fotoUri = "/interno/foto_manual.jpg"
                 )
             )
+
             repositorio.actualizarPrecios()
-            val actualizada = repositorio.observarDatos().first().gasolineras.first { it.id == 29 }
-            assertEquals("Corrección local", actualizada.municipio)
-            assertEquals("Estado local", actualizada.entidadFederativa)
-            assertEquals(23.75, actualizada.precioRegular)
-            assertEquals(2.15, actualizada.distanciaDesvioIdaKm)
+            val actualizadaApi = repositorio.observarDatos().first().gasolineras.first { it.id == 29 }
+            assertEquals("Tijuana", actualizadaApi.municipio)
+            assertEquals("Baja California", actualizadaApi.entidadFederativa)
+            assertEquals(23.75, actualizadaApi.precioRegular)
+
             val recomendacion = checkNotNull(
                 obtenerRecomendacion(
-                    listOf(actualizada), emptyList(), emptyList(),
+                    listOf(actualizadaApi), emptyList(), emptyList(),
                     "Menor costo total", "Regular", 20.0, 10.0
                 )
             )

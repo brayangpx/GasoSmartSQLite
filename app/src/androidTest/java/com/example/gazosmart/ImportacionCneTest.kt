@@ -14,7 +14,9 @@ import com.example.gazosmart.data.leerPrecios
 import com.example.gazosmart.data.vincularPorPermiso
 import com.example.gazosmart.model.EvaluacionServicio
 import com.example.gazosmart.model.Gasolinera
+import com.example.gazosmart.model.PreferenciasUsuario
 import com.example.gazosmart.model.ReporteSaturacion
+import com.example.gazosmart.model.Vehiculo
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -62,7 +64,7 @@ class ImportacionCneTest {
     }
 
     @Test
-    fun actualizaSinDuplicarYReabreLaBaseSinInternet() = runBlocking {
+    fun actualizaSinDuplicarProtegeApiYConservaVehiculosYManualesSinInternet() = runBlocking {
         val contexto = InstrumentationRegistry.getInstrumentation().targetContext
         val nombreDb = "prueba-cne-${UUID.randomUUID()}.db"
         suspend fun <T> conBase(bloque: suspend (GasoSmartDatabase) -> T): T {
@@ -82,10 +84,41 @@ class ImportacionCneTest {
                 val repo = GasolineraRepository(db) { listOf(PreciosEstacionCne(estacion, precios)) }
                 assertEquals(1, repo.actualizarPrecios().estaciones)
                 val gasolinera = repo.observarDatos().first().gasolineras.single()
-                assertNull(gasolinera.distanciaDesvioIdaKm)
-                assertTrue(compararCostos(listOf(gasolinera), "Regular", 20.0, 12.0).isEmpty())
+                assertTrue(gasolinera.esDeApi)
 
-                repo.guardarGasolinera(gasolinera.copy(municipio = "Municipio local", distanciaDesvioIdaKm = 2.0))
+                // Las gasolineras de la API no deben poder editarse ni eliminarse manualmente (Sección 2.2)
+                try {
+                    repo.guardarGasolinera(gasolinera.copy(nombre = "Editada"))
+                    fail("No debía permitir editar manualmente una estación de la API")
+                } catch (_: IllegalArgumentException) {
+                    // Esperado
+                }
+                try {
+                    repo.eliminarGasolinera(gasolinera.id)
+                    fail("No debía permitir eliminar manualmente una estación de la API")
+                } catch (_: IllegalArgumentException) {
+                    // Esperado
+                }
+
+                // Registro manual con foto opcional, vehículo activo y preferencias
+                repo.guardarGasolinera(
+                    Gasolinera(
+                        nombre = "Manual Usuario",
+                        direccion = "Av. Patria 50",
+                        municipio = "Zapopan",
+                        precioRegular = 22.9,
+                        latitud = 20.68,
+                        longitud = -103.40,
+                        fotoUri = "/interno/fotos_gasolineras/ejemplo.jpg"
+                    )
+                )
+                repo.guardarVehiculo(
+                    Vehiculo(nombre = "Mi Auto", tipo = "Automóvil", rendimientoKmPorLitro = 14.0, activo = true)
+                )
+                repo.guardarPreferencias(
+                    PreferenciasUsuario(combustibleHabitual = "Premium", prioridadBusqueda = "Menor distancia")
+                )
+
                 repo.guardarEvaluacion(EvaluacionServicio(
                     gasolineraID = gasolinera.id, atencion = 4, limpieza = 5, rapidez = 4, fecha = "2026-12-01"
                 ))
@@ -96,7 +129,10 @@ class ImportacionCneTest {
 
                 precios = mapOf(CombustibleCne.REGULAR to setOf(24.75))
                 repo.actualizarPrecios()
-                assertEquals(24.75, repo.observarDatos().first().gasolineras.single().precioRegular)
+                assertEquals(
+                    24.75,
+                    repo.observarDatos().first().gasolineras.first { it.id == gasolinera.id }.precioRegular
+                )
 
                 precios = mapOf(
                     CombustibleCne.REGULAR to setOf(24.0, 24.5),
@@ -109,10 +145,12 @@ class ImportacionCneTest {
             conBase { db ->
                 val repo = GasolineraRepository(db, descargar = sinInternet)
                 val guardados = repo.observarDatos().first()
-                val gasolinera = guardados.gasolineras.single()
-                assertEquals(idImportada, gasolinera.id)
-                assertEquals("Municipio local", gasolinera.municipio)
-                assertEquals(2.0, gasolinera.distanciaDesvioIdaKm)
+                assertEquals(2, guardados.gasolineras.size)
+                val gasolinera = guardados.gasolineras.first { it.id == idImportada }
+                val manual = guardados.gasolineras.first { !it.esDeApi }
+                assertEquals("/interno/fotos_gasolineras/ejemplo.jpg", manual.fotoUri)
+                assertEquals("Premium", guardados.preferencias.combustibleHabitual)
+                assertEquals("Mi Auto", guardados.vehiculoActivo?.nombre)
                 assertEquals(24.75, gasolinera.precioRegular)
                 assertNull(gasolinera.precioPremium)
                 assertEquals("Regular, Premium", gasolinera.preciosPorConfirmar)

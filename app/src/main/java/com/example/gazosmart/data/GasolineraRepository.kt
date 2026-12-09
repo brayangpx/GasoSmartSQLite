@@ -4,11 +4,15 @@ import android.content.Context
 import androidx.room.withTransaction
 import com.example.gazosmart.model.EvaluacionServicio
 import com.example.gazosmart.model.Gasolinera
+import com.example.gazosmart.model.PreferenciasUsuario
 import com.example.gazosmart.model.ReporteSaturacion
+import com.example.gazosmart.model.Vehiculo
+import com.example.gazosmart.normalizarBusqueda
 import com.example.gazosmart.validarEvaluacion
 import com.example.gazosmart.validarGasolinera
+import com.example.gazosmart.validarPreferencias
 import com.example.gazosmart.validarReporte
-import com.example.gazosmart.normalizarBusqueda
+import com.example.gazosmart.validarVehiculo
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -17,8 +21,13 @@ private const val PRECIO_MINIMO_CNE_MXN_POR_LITRO = 1.0
 data class DatosGasolineras(
     val gasolineras: List<Gasolinera>,
     val evaluaciones: List<EvaluacionServicio>,
-    val reportes: List<ReporteSaturacion>
-)
+    val reportes: List<ReporteSaturacion>,
+    val vehiculos: List<Vehiculo> = emptyList(),
+    val preferencias: PreferenciasUsuario = PreferenciasUsuario()
+) {
+    val vehiculoActivo: Vehiculo?
+        get() = vehiculos.firstOrNull { it.activo }
+}
 
 data class ResultadoActualizacion(val estaciones: Int, val estacionesConPreciosPorConfirmar: Int)
 
@@ -36,14 +45,27 @@ class GasolineraRepository internal constructor(
     private val gasolineras = db.gasolineras()
     private val evaluaciones = db.evaluaciones()
     private val reportes = db.reportes()
+    private val vehiculos = db.vehiculos()
+    private val preferencias = db.preferencias()
 
     fun observarDatos(): Flow<DatosGasolineras> =
-        db.invalidationTracker.createFlow("gasolineras", "evaluaciones_servicio", "reportes_saturacion")
-            .map {
-                db.withTransaction {
-                    DatosGasolineras(gasolineras.listar(), evaluaciones.listar(), reportes.listar())
-                }
+        db.invalidationTracker.createFlow(
+            "gasolineras",
+            "evaluaciones_servicio",
+            "reportes_saturacion",
+            "vehiculos",
+            "preferencias_usuario"
+        ).map {
+            db.withTransaction {
+                DatosGasolineras(
+                    gasolineras = gasolineras.listar(),
+                    evaluaciones = evaluaciones.listar(),
+                    reportes = reportes.listar(),
+                    vehiculos = vehiculos.listar(),
+                    preferencias = preferencias.obtener() ?: PreferenciasUsuario()
+                )
             }
+        }
 
     suspend fun completarMunicipiosGuardados() {
         db.withTransaction {
@@ -62,27 +84,73 @@ class GasolineraRepository internal constructor(
     }
 
     suspend fun guardarGasolinera(gasolinera: Gasolinera) {
+        require(gasolinera.permiso == null) {
+            "Las gasolineras de la API no pueden registrarse ni editarse manualmente"
+        }
         require(validarGasolinera(gasolinera)) { "Verifica los datos de la gasolinera" }
         db.withTransaction {
             if (gasolinera.id == 0) {
-                gasolineras.insertar(gasolinera)
+                gasolineras.insertar(gasolinera.copy(permiso = null))
             } else {
                 val actual = checkNotNull(gasolineras.buscar(gasolinera.id))
-                val editada = if (actual.permiso == null) gasolinera else actual.copy(
-                    marca = gasolinera.marca,
-                    direccion = gasolinera.direccion,
-                    municipio = gasolinera.municipio,
-                    entidadFederativa = gasolinera.entidadFederativa,
-                    distanciaDesvioIdaKm = gasolinera.distanciaDesvioIdaKm,
-                    activa = gasolinera.activa
-                )
-                gasolineras.actualizar(editada)
+                require(actual.permiso == null) {
+                    "Las gasolineras de la API no pueden editarse manualmente"
+                }
+                gasolineras.actualizar(gasolinera.copy(permiso = null))
             }
         }
     }
 
     suspend fun eliminarGasolinera(id: Int) {
-        check(gasolineras.eliminarManual(id) == 1)
+        val eliminadas = gasolineras.eliminarManual(id)
+        require(eliminadas == 1) {
+            "Las gasolineras de la API no pueden eliminarse manualmente"
+        }
+    }
+
+    suspend fun guardarVehiculo(vehiculo: Vehiculo) {
+        require(validarVehiculo(vehiculo)) { "Verifica el nombre, tipo y rendimiento en km/L" }
+        db.withTransaction {
+            val actuales = vehiculos.listar()
+            val debeSerActivo = vehiculo.activo || actuales.none { it.activo && it.id != vehiculo.id }
+            if (vehiculo.id == 0) {
+                val nuevoId = vehiculos.insertar(vehiculo.copy(activo = debeSerActivo)).toInt()
+                if (debeSerActivo) {
+                    vehiculos.marcarActivo(nuevoId)
+                }
+            } else {
+                checkNotNull(vehiculos.buscar(vehiculo.id))
+                vehiculos.actualizar(vehiculo.copy(activo = debeSerActivo))
+                if (debeSerActivo) {
+                    vehiculos.marcarActivo(vehiculo.id)
+                }
+            }
+        }
+    }
+
+    suspend fun activarVehiculo(id: Int) {
+        db.withTransaction {
+            checkNotNull(vehiculos.buscar(id))
+            vehiculos.marcarActivo(id)
+        }
+    }
+
+    suspend fun eliminarVehiculo(id: Int) {
+        db.withTransaction {
+            val eliminado = vehiculos.buscar(id) ?: return@withTransaction
+            check(vehiculos.eliminar(id) == 1)
+            if (eliminado.activo) {
+                val restante = vehiculos.listar().firstOrNull()
+                if (restante != null) {
+                    vehiculos.marcarActivo(restante.id)
+                }
+            }
+        }
+    }
+
+    suspend fun guardarPreferencias(nuevas: PreferenciasUsuario) {
+        require(validarPreferencias(nuevas)) { "Verifica las preferencias seleccionadas" }
+        preferencias.guardar(nuevas.copy(id = 1))
     }
 
     suspend fun guardarEvaluacion(evaluacion: EvaluacionServicio) {

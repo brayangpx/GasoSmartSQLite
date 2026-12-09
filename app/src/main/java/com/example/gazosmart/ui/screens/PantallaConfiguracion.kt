@@ -1,0 +1,439 @@
+package com.example.gazosmart.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.gazosmart.model.PreferenciasUsuario
+import com.example.gazosmart.model.Vehiculo
+import com.example.gazosmart.prioridadesBusquedaDisponibles
+import com.example.gazosmart.tiposVehiculoDisponibles
+import com.example.gazosmart.validarVehiculo
+
+private val radiosDisponiblesKm = listOf(5.0, 10.0, 15.0, 25.0)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun PantallaConfiguracion(
+    preferencias: PreferenciasUsuario,
+    vehiculos: List<Vehiculo>,
+    guardando: Boolean,
+    onGuardarPreferencias: (PreferenciasUsuario) -> Unit,
+    onGuardarVehiculo: (Vehiculo, alTerminar: () -> Unit) -> Unit,
+    onActivarVehiculo: (Vehiculo) -> Unit,
+    onEliminarVehiculo: (Vehiculo) -> Unit,
+    onProbarVoz: () -> Unit
+) {
+    var mostrarFormularioVehiculo by rememberSaveable { mutableStateOf(false) }
+    var vehiculoEditandoId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var vehiculoPorEliminar by remember { mutableStateOf<Vehiculo?>(null) }
+
+    val vehiculoEditar = remember(vehiculos, vehiculoEditandoId) {
+        vehiculos.firstOrNull { it.id == vehiculoEditandoId }
+    }
+
+    if (mostrarFormularioVehiculo) {
+        DialogoFormularioVehiculo(
+            vehiculoInicial = vehiculoEditar,
+            guardando = guardando,
+            onCancelar = {
+                mostrarFormularioVehiculo = false
+                vehiculoEditandoId = null
+            },
+            onGuardar = { vehiculo ->
+                onGuardarVehiculo(vehiculo) {
+                    mostrarFormularioVehiculo = false
+                    vehiculoEditandoId = null
+                }
+            }
+        )
+    }
+
+    vehiculoPorEliminar?.let { objetivo ->
+        AlertDialog(
+            onDismissRequest = { vehiculoPorEliminar = null },
+            title = { Text("Eliminar vehículo") },
+            text = { Text("¿Deseas eliminar \"${objetivo.nombre}\" de tus vehículos guardados?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vehiculoPorEliminar = null
+                    onEliminarVehiculo(objetivo)
+                }) { Text("Eliminar", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { vehiculoPorEliminar = null }) { Text("Cancelar") }
+            }
+        )
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().imePadding(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item(key = "preferencias") {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Preferencias de viaje", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "Configúralo una sola vez: GazoSmart recordará estos datos en tus consultas, recomendaciones y al agitar el teléfono.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("1. Tu combustible habitual", style = MaterialTheme.typography.titleSmall)
+                        SelectorCombustible(preferencias.combustibleHabitual) { nuevoCombustible ->
+                            if (nuevoCombustible != preferencias.combustibleHabitual) {
+                                onGuardarPreferencias(preferencias.copy(combustibleHabitual = nuevoCombustible))
+                            }
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("2. Tu prioridad favorita", style = MaterialTheme.typography.titleSmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (prioridad in prioridadesBusquedaDisponibles) {
+                                FilterChip(
+                                    selected = preferencias.prioridadBusqueda == prioridad,
+                                    onClick = {
+                                        if (preferencias.prioridadBusqueda != prioridad) {
+                                            onGuardarPreferencias(preferencias.copy(prioridadBusqueda = prioridad))
+                                        }
+                                    },
+                                    label = { Text(prioridad) }
+                                )
+                            }
+                        }
+                        Text(
+                            "Al agitar el teléfono seguirán mostrándose ambas opciones para que elijas cualquiera con un solo toque.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("3. Zona cercana de búsqueda", style = MaterialTheme.typography.titleSmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (radio in radiosDisponiblesKm) {
+                                FilterChip(
+                                    selected = preferencias.radioBusquedaKm == radio,
+                                    onClick = {
+                                        if (preferencias.radioBusquedaKm != radio) {
+                                            onGuardarPreferencias(preferencias.copy(radioBusquedaKm = radio))
+                                        }
+                                    },
+                                    label = { Text("${radio.toInt()} km") }
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("Copiloto de voz automático", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Te platica en voz alta los datos de la gasolinera recomendada antes de iniciar la ruta.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = preferencias.vozAutomatica,
+                            onCheckedChange = { activada ->
+                                onGuardarPreferencias(preferencias.copy(vozAutomatica = activada))
+                            }
+                        )
+                    }
+
+                    FilledTonalButton(onClick = onProbarVoz, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Probar voz del copiloto")
+                    }
+                }
+            }
+        }
+
+        item(key = "encabezado-vehiculos") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Mis vehículos", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "El vehículo activo se usa automáticamente para estimar litros y costo de traslado.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        vehiculoEditandoId = null
+                        mostrarFormularioVehiculo = true
+                    },
+                    enabled = !guardando
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Agregar")
+                }
+            }
+        }
+
+        if (vehiculos.isEmpty()) {
+            item(key = "sin-vehiculos") {
+                OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Aún no tienes vehículos registrados", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Registra tu automóvil, camioneta o motocicleta con su rendimiento en km/L para no volver a escribirlo en cada cálculo.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                vehiculoEditandoId = null
+                                mostrarFormularioVehiculo = true
+                            }
+                        ) {
+                            Icon(Icons.Default.DirectionsCar, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Registrar mi primer vehículo")
+                        }
+                    }
+                }
+            }
+        } else {
+            items(vehiculos, key = { it.id }) { vehiculo ->
+                val colores = if (vehiculo.activo) {
+                    CardDefaults.outlinedCardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                    )
+                } else {
+                    CardDefaults.outlinedCardColors()
+                }
+                OutlinedCard(
+                    colors = colores,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(vehiculo.nombre, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "${vehiculo.tipo} · Rendimiento: ${vehiculo.rendimientoKmPorLitro} km/L",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            Row {
+                                IconButton(
+                                    onClick = {
+                                        vehiculoEditandoId = vehiculo.id
+                                        mostrarFormularioVehiculo = true
+                                    },
+                                    enabled = !guardando
+                                ) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Editar vehículo")
+                                }
+                                IconButton(
+                                    onClick = { vehiculoPorEliminar = vehiculo },
+                                    enabled = !guardando
+                                ) {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = "Eliminar vehículo",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                        }
+
+                        if (vehiculo.activo) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    "Vehículo activo para todos tus cálculos",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = { onActivarVehiculo(vehiculo) },
+                                enabled = !guardando,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Usar como vehículo activo")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DialogoFormularioVehiculo(
+    vehiculoInicial: Vehiculo?,
+    guardando: Boolean,
+    onCancelar: () -> Unit,
+    onGuardar: (Vehiculo) -> Unit
+) {
+    var nombre by remember(vehiculoInicial?.id) { mutableStateOf(vehiculoInicial?.nombre ?: "") }
+    var tipo by remember(vehiculoInicial?.id) {
+        mutableStateOf(vehiculoInicial?.tipo ?: tiposVehiculoDisponibles.first())
+    }
+    var rendimiento by remember(vehiculoInicial?.id) {
+        mutableStateOf(vehiculoInicial?.rendimientoKmPorLitro?.toString() ?: "")
+    }
+    var marcarActivo by remember(vehiculoInicial?.id) {
+        mutableStateOf(vehiculoInicial?.activo ?: true)
+    }
+    var error by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onCancelar,
+        title = { Text(if (vehiculoInicial == null) "Registrar vehículo" else "Editar vehículo") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = nombre,
+                    onValueChange = {
+                        nombre = it
+                        error = ""
+                    },
+                    label = { Text("Nombre o alias (ej. Mi Versa)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text("Tipo de vehículo", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (opcionTipo in tiposVehiculoDisponibles) {
+                        FilterChip(
+                            selected = tipo == opcionTipo,
+                            onClick = { tipo = opcionTipo },
+                            label = { Text(opcionTipo) }
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = rendimiento,
+                    onValueChange = {
+                        rendimiento = it
+                        error = ""
+                    },
+                    label = { Text("Rendimiento (km/L)") },
+                    supportingText = { Text("Kilómetros que recorre con 1 litro (ej. 14.5)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Usar como vehículo activo")
+                    Switch(checked = marcarActivo, onCheckedChange = { marcarActivo = it })
+                }
+
+                if (error.isNotEmpty()) {
+                    Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !guardando,
+                onClick = {
+                    val kmL = rendimiento.replace(',', '.').toDoubleOrNull()
+                    if (kmL == null) {
+                        error = "Ingresa un rendimiento numérico válido en km/L"
+                        return@Button
+                    }
+                    val candidato = Vehiculo(
+                        id = vehiculoInicial?.id ?: 0,
+                        nombre = nombre.trim(),
+                        tipo = tipo,
+                        rendimientoKmPorLitro = kmL,
+                        activo = marcarActivo
+                    )
+                    if (!validarVehiculo(candidato)) {
+                        error = "Completa el nombre y un rendimiento entre 0.1 y 150 km/L"
+                    } else {
+                        onGuardar(candidato)
+                    }
+                }
+            ) {
+                Text("Guardar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancelar) { Text("Cancelar") }
+        }
+    )
+}

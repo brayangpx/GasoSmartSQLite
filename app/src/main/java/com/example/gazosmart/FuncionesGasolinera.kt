@@ -2,15 +2,28 @@ package com.example.gazosmart
 
 import com.example.gazosmart.model.EvaluacionServicio
 import com.example.gazosmart.model.Gasolinera
+import com.example.gazosmart.model.PreferenciasUsuario
 import com.example.gazosmart.model.ReporteSaturacion
+import com.example.gazosmart.model.Vehiculo
 import java.text.Normalizer
 import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.Locale
 
+val tiposVehiculoDisponibles = listOf("Automóvil", "Camioneta / SUV", "Motocicleta", "Pick-up / Carga")
+val prioridadesBusquedaDisponibles = listOf("Menor precio", "Menor distancia")
+
+fun validarCoordenadas(latitud: Double?, longitud: Double?): Boolean {
+    if (latitud == null && longitud == null) return true
+    if (latitud == null || longitud == null) return false
+    return latitud.isFinite() && longitud.isFinite() &&
+        latitud in -90.0..90.0 && longitud in -180.0..180.0
+}
+
 fun validarGasolinera(gasolinera: Gasolinera): Boolean {
     val distancia = gasolinera.distanciaDesvioIdaKm
     if (distancia != null && (!distancia.isFinite() || distancia < 0)) return false
+    if (!validarCoordenadas(gasolinera.latitud, gasolinera.longitud)) return false
     if (gasolinera.permiso != null) return true
 
     val precios = listOfNotNull(
@@ -19,6 +32,21 @@ fun validarGasolinera(gasolinera: Gasolinera): Boolean {
     return gasolinera.nombre.isNotBlank() && gasolinera.direccion.isNotBlank() &&
         gasolinera.municipio.isNotBlank() && precios.isNotEmpty() &&
         precios.all { it.isFinite() && it > 0 }
+}
+
+fun validarVehiculo(vehiculo: Vehiculo): Boolean {
+    return vehiculo.nombre.isNotBlank() &&
+        vehiculo.tipo.isNotBlank() &&
+        vehiculo.rendimientoKmPorLitro.isFinite() &&
+        vehiculo.rendimientoKmPorLitro > 0.0 &&
+        vehiculo.rendimientoKmPorLitro <= 150.0
+}
+
+fun validarPreferencias(preferencias: PreferenciasUsuario): Boolean {
+    return preferencias.combustibleHabitual in listOf("Regular", "Premium", "Diésel") &&
+        preferencias.prioridadBusqueda in prioridadesBusquedaDisponibles &&
+        preferencias.radioBusquedaKm.isFinite() &&
+        preferencias.radioBusquedaKm in 1.0..200.0
 }
 
 private val tildes = Regex("\\p{M}+")
@@ -41,12 +69,15 @@ fun coincideFiltros(
     combustible: String,
     estado: String,
     saturacion: String,
-    reporte: ReporteSaturacion?
+    reporte: ReporteSaturacion?,
+    origen: String = "Todos"
 ): Boolean {
     if (!coincideBusqueda(gasolinera, busqueda)) return false
     if (combustible != "Todos" && precioCombustible(gasolinera, combustible) == null) return false
     if (estado == "Activas" && !gasolinera.activa) return false
     if (estado == "Inactivas" && gasolinera.activa) return false
+    if (origen == "Verificadas (API)" && gasolinera.permiso == null) return false
+    if (origen == "No verificadas (Manuales)" && gasolinera.permiso != null) return false
     return saturacion == "Todas" || (reporte != null && esReporteReciente(reporte.fechaHora) &&
         clasificarSaturacion(reporte.vehiculosEnEspera) == saturacion)
 }

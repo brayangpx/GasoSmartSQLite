@@ -22,5 +22,9 @@ data class Gasolinera(
     val longitud: Double? = null,
     val fechaConsulta: Long? = null,
     val preciosPorConfirmar: String = "",
-    @ColumnInfo(defaultValue = "''") val entidadFederativa: String = ""
-)
+    @ColumnInfo(defaultValue = "''") val entidadFederativa: String = "",
+    val fotoUri: String? = null
+) {
+    val esDeApi: Boolean
+        get() = permiso != null
+}
