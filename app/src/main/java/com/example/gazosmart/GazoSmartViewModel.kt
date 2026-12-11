@@ -23,7 +23,8 @@ internal enum class AccionGuardada {
     GASOLINERA_ELIMINADA,
     EVALUACION_REGISTRADA,
     REPORTE_REGISTRADO,
-    VEHICULO_GUARDADO
+    VEHICULO_GUARDADO,
+    PERFIL_GUARDADO
 }
 
 internal class ResultadoGuardado(
@@ -113,6 +114,23 @@ internal class GazoSmartViewModel(
 
     fun guardarPreferencias(preferencias: PreferenciasUsuario) {
         guardar { repositorio.guardarPreferencias(preferencias) }
+    }
+
+    fun guardarPerfil(alias: String, usuarioID: Int?) {
+        val mensaje = if (usuarioID == null) "Perfil creado" else "Nombre del perfil actualizado"
+        guardar(mensaje, AccionGuardada.PERFIL_GUARDADO) { repositorio.guardarPerfil(alias, usuarioID) }
+    }
+
+    fun cambiarPerfil(id: Int) {
+        guardar { repositorio.cambiarPerfil(id) }
+    }
+
+    fun iniciarVisita(usuarioID: Int, gasolineraID: Int) {
+        guardar { repositorio.iniciarVisita(usuarioID, gasolineraID) }
+    }
+
+    fun finalizarVisita(usuarioID: Int, visitaID: Long) {
+        guardar("Visita guardada") { repositorio.finalizarVisita(usuarioID, visitaID) }
     }
 
     fun atenderResultado(resultado: ResultadoGuardado) {

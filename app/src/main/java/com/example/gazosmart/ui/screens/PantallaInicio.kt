@@ -41,6 +41,9 @@ fun PantallaInicio(
     listaEvaluaciones: List<EvaluacionServicio>,
     preferencias: PreferenciasUsuario = PreferenciasUsuario(),
     vehiculoActivo: Vehiculo? = null,
+    aliasPerfil: String,
+    estacionDeVisita: Gasolinera?,
+    onVerVisita: (Gasolinera) -> Unit,
     onAbrirBusquedaRapida: () -> Unit = {},
     onIr: (String) -> Unit
 ) {
@@ -60,6 +63,16 @@ fun PantallaInicio(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        if (estacionDeVisita != null) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Visita en curso", style = MaterialTheme.typography.titleMedium)
+                    Text(estacionDeVisita.nombre)
+                    TextButton(onClick = { onVerVisita(estacionDeVisita) }) { Text("Ver cronómetro") }
+                }
+            }
+        }
+
         // Tarjeta destacada: Búsqueda rápida por sensor de movimiento (agitar el teléfono)
         Card(
             colors = CardDefaults.cardColors(
@@ -108,7 +121,7 @@ fun PantallaInicio(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.DirectionsCar, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(8.dp))
-                    Text("Tu perfil actual", style = MaterialTheme.typography.titleMedium)
+                    Text(aliasPerfil, style = MaterialTheme.typography.titleMedium)
                 }
                 Text(
                     "Combustible habitual: ${preferencias.combustibleHabitual} · Prioridad: ${preferencias.prioridadBusqueda}",
@@ -124,7 +137,7 @@ fun PantallaInicio(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 TextButton(onClick = { onIr("configuracion") }) {
-                    Text(if (vehiculoActivo == null) "Configurar mi vehículo y combustible" else "Cambiar vehículo o preferencias")
+                    Text("Perfiles y vehículos")
                 }
             }
         }

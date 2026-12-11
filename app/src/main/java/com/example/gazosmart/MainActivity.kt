@@ -132,7 +132,7 @@ internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier
         "saturacion" -> "Reportes de espera"
         "calculadora", "calcular-estacion" -> "Calculadora"
         "recomendaciones" -> "Recomendaciones"
-        "configuracion" -> "Vehículos y preferencias"
+        "configuracion" -> "Perfiles y vehículos"
         "detalle" -> "Detalle de la gasolinera"
         "editar" -> "Editar gasolinera manual"
         else -> "GazoSmart"
@@ -155,7 +155,10 @@ internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier
 
     val resultadoGuardado = estado.resultadoGuardado
     val accionFormulario = when (pantalla) {
-        "configuracion" -> AccionGuardada.VEHICULO_GUARDADO
+        "configuracion" -> when (resultadoGuardado?.accion) {
+            AccionGuardada.PERFIL_GUARDADO -> AccionGuardada.PERFIL_GUARDADO
+            else -> AccionGuardada.VEHICULO_GUARDADO
+        }
         "servicio" -> AccionGuardada.EVALUACION_REGISTRADA
         "saturacion" -> AccionGuardada.REPORTE_REGISTRADO
         else -> null
@@ -230,7 +233,7 @@ internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier
                     }
                 )
                 NavigationDrawerItem(
-                    label = { Text("Vehículos y preferencias") },
+                    label = { Text("Perfiles y vehículos") },
                     selected = pantalla == "configuracion",
                     onClick = {
                         pantalla = "configuracion"
@@ -345,6 +348,11 @@ internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier
             val gasolineras = actuales.gasolineras
             val preferencias = actuales.preferencias
             val vehiculoActivo = actuales.vehiculoActivo
+            val usuarioActivo = actuales.usuarioActivo
+            val visitaActiva = actuales.visitaActiva
+            val estacionDeVisita = visitaActiva?.let { visita ->
+                gasolineras.firstOrNull { it.id == visita.gasolineraID }
+            }
             val seleccionada = gasolineraSeleccionadaId?.let { idBuscado ->
                 gasolineras.firstOrNull { it.id == idBuscado }
             }
@@ -362,16 +370,24 @@ internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier
                         listaEvaluaciones = actuales.evaluaciones,
                         preferencias = preferencias,
                         vehiculoActivo = vehiculoActivo,
+                        aliasPerfil = usuarioActivo.alias,
+                        estacionDeVisita = estacionDeVisita,
+                        onVerVisita = { abrirDetalleDesde("inicio", it) },
                         onAbrirBusquedaRapida = { mostrarBusquedaRapida = true },
                         onIr = { destino -> pantalla = destino }
                     )
 
                     "configuracion" -> PantallaConfiguracion(
+                        usuarios = actuales.usuarios,
+                        usuarioActivo = usuarioActivo,
                         preferencias = preferencias,
                         vehiculos = actuales.vehiculos,
                         guardando = estado.guardando,
-                        vehiculoGuardado = guardadoEnFormulario,
+                        vehiculoGuardado = resultadoGuardado?.accion == AccionGuardada.VEHICULO_GUARDADO,
+                        perfilGuardado = resultadoGuardado?.accion == AccionGuardada.PERFIL_GUARDADO,
                         onAtenderGuardado = ::atenderGuardadoEnFormulario,
+                        onGuardarPerfil = viewModel::guardarPerfil,
+                        onCambiarPerfil = viewModel::cambiarPerfil,
                         onGuardarPreferencias = viewModel::guardarPreferencias,
                         onGuardarVehiculo = viewModel::guardarVehiculo,
                         onActivarVehiculo = viewModel::activarVehiculo,
@@ -418,6 +434,15 @@ internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier
                                 combustibleHabitual = preferencias.combustibleHabitual,
                                 vehiculoActivo = vehiculoActivo,
                                 ubicacionUsuario = ubicacionUsuario,
+                                visitaActiva = visitaActiva,
+                                visitasRecientes = actuales.visitas.asSequence()
+                                    .filter { it.gasolineraID == seleccionada.id && it.salidaEn != null }
+                                    .take(3).toList(),
+                                onLlegar = { viewModel.iniciarVisita(usuarioActivo.id, seleccionada.id) },
+                                onSalir = { visitaID -> viewModel.finalizarVisita(usuarioActivo.id, visitaID) },
+                                onVerVisitaActiva = {
+                                    estacionDeVisita?.let { gasolineraSeleccionadaId = it.id }
+                                },
                                 hablandoEstaEstacion = narrador.hablando && narrador.estacionHablandoId == seleccionada.id,
                                 onPlaticar = { platicarEstacionAlConductor(actuales, seleccionada) },
                                 onEditar = {

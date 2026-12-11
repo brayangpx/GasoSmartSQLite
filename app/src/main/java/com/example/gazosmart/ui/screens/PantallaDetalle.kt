@@ -9,25 +9,36 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.gazosmart.CoordenadaUsuario
 import com.example.gazosmart.abrirRutaGoogleMaps
 import com.example.gazosmart.distanciaEstacionKm
 import com.example.gazosmart.model.Gasolinera
 import com.example.gazosmart.model.Vehiculo
+import com.example.gazosmart.model.VisitaGasolinera
 import com.example.gazosmart.precioCombustible
+import kotlinx.coroutines.delay
+import java.text.DateFormat
+import java.util.Date
 
 @Composable
 fun PantallaDetalle(
@@ -36,6 +47,11 @@ fun PantallaDetalle(
     combustibleHabitual: String = "Regular",
     vehiculoActivo: Vehiculo? = null,
     ubicacionUsuario: CoordenadaUsuario? = null,
+    visitaActiva: VisitaGasolinera?,
+    visitasRecientes: List<VisitaGasolinera>,
+    onLlegar: () -> Unit,
+    onSalir: (Long) -> Unit,
+    onVerVisitaActiva: () -> Unit,
     hablandoEstaEstacion: Boolean = false,
     onPlaticar: () -> Unit = {},
     onEditar: () -> Unit,
@@ -83,6 +99,16 @@ fun PantallaDetalle(
         BotonIrGoogleMaps(
             onClick = { abrirRutaGoogleMaps(contexto, gasolinera) },
             modifier = Modifier.fillMaxWidth()
+        )
+
+        RegistroVisita(
+            visitaActiva = visitaActiva,
+            esEstaGasolinera = visitaActiva?.gasolineraID == gasolinera.id,
+            visitasRecientes = visitasRecientes,
+            guardando = guardando,
+            onLlegar = onLlegar,
+            onSalir = onSalir,
+            onVerVisitaActiva = onVerVisitaActiva
         )
 
         ResumenTrasladoVehiculo(
@@ -172,7 +198,7 @@ fun PantallaDetalle(
             AlertDialog(
                 onDismissRequest = { confirmarEliminar = false },
                 title = { Text("Eliminar gasolinera") },
-                text = { Text("¿Eliminar esta gasolinera registrada manualmente junto con sus evaluaciones y reportes?") },
+                text = { Text("¿Eliminar esta gasolinera junto con sus evaluaciones, reportes y visitas registradas?") },
                 confirmButton = {
                     TextButton(onClick = {
                         confirmarEliminar = false
@@ -185,4 +211,67 @@ fun PantallaDetalle(
             )
         }
     }
+}
+
+@Composable
+private fun RegistroVisita(
+    visitaActiva: VisitaGasolinera?,
+    esEstaGasolinera: Boolean,
+    visitasRecientes: List<VisitaGasolinera>,
+    guardando: Boolean,
+    onLlegar: () -> Unit,
+    onSalir: (Long) -> Unit,
+    onVerVisitaActiva: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Tiempo en la estación", style = MaterialTheme.typography.titleMedium)
+            when {
+                visitaActiva == null -> {
+                    Text("Marca tu llegada y tu salida para medir toda la visita, incluida la espera.")
+                    Button(onClick = onLlegar, enabled = !guardando) { Text("Llegué") }
+                }
+                esEstaGasolinera -> {
+                    CronometroVisita(visitaActiva)
+                    Button(onClick = { onSalir(visitaActiva.id) }, enabled = !guardando) { Text("Salí") }
+                }
+                else -> {
+                    Text("Tienes una visita en curso en otra gasolinera.")
+                    OutlinedButton(onClick = onVerVisitaActiva) { Text("Ver visita en curso") }
+                }
+            }
+            if (visitasRecientes.isNotEmpty()) {
+                val formato = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+                Text("Visitas recientes", style = MaterialTheme.typography.titleSmall)
+                for (visita in visitasRecientes) {
+                    val fecha = formato.format(Date(visita.llegadaEn))
+                    val duracion = formatoDuracion(visita.duracionMs(checkNotNull(visita.salidaEn)))
+                    Text("$fecha · $duracion", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CronometroVisita(visita: VisitaGasolinera) {
+    var ahora by remember(visita.id) { mutableLongStateOf(System.currentTimeMillis()) }
+    val cicloDeVida = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(visita.id, cicloDeVida) {
+        cicloDeVida.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                ahora = System.currentTimeMillis()
+                delay(1000)
+            }
+        }
+    }
+    Text(formatoDuracion(visita.duracionMs(ahora)), style = MaterialTheme.typography.headlineMedium)
+}
+
+private fun formatoDuracion(duracionMs: Long): String {
+    val segundos = duracionMs / 1000
+    val horas = segundos / 3600
+    val minutos = (segundos / 60) % 60
+    val segundosRestantes = segundos % 60
+    return listOf(horas, minutos, segundosRestantes).joinToString(":") { it.toString().padStart(2, '0') }
 }

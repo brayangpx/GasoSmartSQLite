@@ -6,7 +6,9 @@ import com.example.gazosmart.model.EvaluacionServicio
 import com.example.gazosmart.model.Gasolinera
 import com.example.gazosmart.model.PreferenciasUsuario
 import com.example.gazosmart.model.ReporteSaturacion
+import com.example.gazosmart.model.Usuario
 import com.example.gazosmart.model.Vehiculo
+import com.example.gazosmart.model.VisitaGasolinera
 import com.example.gazosmart.normalizarBusqueda
 import com.example.gazosmart.validarEvaluacion
 import com.example.gazosmart.validarGasolinera
@@ -22,11 +24,17 @@ data class DatosGasolineras(
     val gasolineras: List<Gasolinera>,
     val evaluaciones: List<EvaluacionServicio>,
     val reportes: List<ReporteSaturacion>,
-    val vehiculos: List<Vehiculo> = emptyList(),
-    val preferencias: PreferenciasUsuario = PreferenciasUsuario()
+    val usuarios: List<Usuario>,
+    val usuarioActivo: Usuario,
+    val vehiculos: List<Vehiculo>,
+    val preferencias: PreferenciasUsuario,
+    val visitas: List<VisitaGasolinera>
 ) {
     val vehiculoActivo: Vehiculo?
         get() = vehiculos.firstOrNull { it.activo }
+
+    val visitaActiva: VisitaGasolinera?
+        get() = visitas.firstOrNull { it.salidaEn == null }
 }
 
 data class ResultadoActualizacion(val estaciones: Int, val estacionesConPreciosPorConfirmar: Int)
@@ -47,6 +55,8 @@ class GasolineraRepository internal constructor(
     private val reportes = db.reportes()
     private val vehiculos = db.vehiculos()
     private val preferencias = db.preferencias()
+    private val usuarios = db.usuarios()
+    private val visitas = db.visitas()
 
     fun observarDatos(): Flow<DatosGasolineras> =
         db.invalidationTracker.createFlow(
@@ -54,15 +64,21 @@ class GasolineraRepository internal constructor(
             "evaluaciones_servicio",
             "reportes_saturacion",
             "vehiculos",
-            "preferencias_usuario"
+            "preferencias_usuario",
+            "usuarios",
+            "visitas_gasolinera"
         ).map {
             db.withTransaction {
+                val usuario = obtenerUsuarioActivo()
                 DatosGasolineras(
                     gasolineras = gasolineras.listar(),
                     evaluaciones = evaluaciones.listar(),
                     reportes = reportes.listar(),
-                    vehiculos = vehiculos.listar(),
-                    preferencias = preferencias.obtener() ?: PreferenciasUsuario()
+                    usuarios = usuarios.listar(),
+                    usuarioActivo = usuario,
+                    vehiculos = vehiculos.listar(usuario.id),
+                    preferencias = preferencias.obtener(usuario.id) ?: PreferenciasUsuario(usuarioID = usuario.id),
+                    visitas = visitas.listar(usuario.id)
                 )
             }
         }
@@ -113,39 +129,44 @@ class GasolineraRepository internal constructor(
     suspend fun guardarVehiculo(vehiculo: Vehiculo) {
         require(validarVehiculo(vehiculo)) { "Verifica el nombre, tipo y rendimiento en km/L" }
         db.withTransaction {
-            val actuales = vehiculos.listar()
+            val usuarioID = exigirUsuarioActivo(vehiculo.usuarioID)
+            val actuales = vehiculos.listar(usuarioID)
+            require(vehiculo.id == 0 || actuales.any { it.id == vehiculo.id }) {
+                "El vehículo ya no está disponible en este perfil"
+            }
             val debeSerActivo = vehiculo.activo || actuales.none { it.activo && it.id != vehiculo.id }
-            if (vehiculo.id == 0) {
-                val nuevoId = vehiculos.insertar(vehiculo.copy(activo = debeSerActivo)).toInt()
-                if (debeSerActivo) {
-                    vehiculos.marcarActivo(nuevoId)
-                }
+            val actualizado = vehiculo.copy(activo = debeSerActivo)
+            val id = if (vehiculo.id == 0) {
+                vehiculos.insertar(actualizado).toInt()
             } else {
-                require(vehiculos.actualizar(vehiculo.copy(activo = debeSerActivo)) == 1) {
-                    "El vehículo ya no está disponible"
-                }
-                if (debeSerActivo) {
-                    vehiculos.marcarActivo(vehiculo.id)
-                }
+                vehiculos.actualizar(actualizado)
+                vehiculo.id
+            }
+            if (debeSerActivo) {
+                vehiculos.marcarActivo(id, usuarioID)
             }
         }
     }
 
     suspend fun activarVehiculo(id: Int) {
         db.withTransaction {
-            checkNotNull(vehiculos.buscar(id))
-            vehiculos.marcarActivo(id)
+            val usuarioID = obtenerUsuarioActivo().id
+            requireNotNull(vehiculos.buscar(id, usuarioID)) { "El vehículo ya no está disponible en este perfil" }
+            vehiculos.marcarActivo(id, usuarioID)
         }
     }
 
     suspend fun eliminarVehiculo(id: Int) {
         db.withTransaction {
-            val eliminado = vehiculos.buscar(id) ?: return@withTransaction
-            check(vehiculos.eliminar(id) == 1)
+            val usuarioID = obtenerUsuarioActivo().id
+            val eliminado = requireNotNull(vehiculos.buscar(id, usuarioID)) {
+                "El vehículo ya no está disponible en este perfil"
+            }
+            vehiculos.eliminar(id, usuarioID)
             if (eliminado.activo) {
-                val restante = vehiculos.listar().firstOrNull()
+                val restante = vehiculos.listar(usuarioID).firstOrNull()
                 if (restante != null) {
-                    vehiculos.marcarActivo(restante.id)
+                    vehiculos.marcarActivo(restante.id, usuarioID)
                 }
             }
         }
@@ -153,7 +174,63 @@ class GasolineraRepository internal constructor(
 
     suspend fun guardarPreferencias(nuevas: PreferenciasUsuario) {
         require(validarPreferencias(nuevas)) { "Verifica las preferencias seleccionadas" }
-        preferencias.guardar(nuevas.copy(id = 1))
+        db.withTransaction {
+            exigirUsuarioActivo(nuevas.usuarioID)
+            preferencias.guardar(nuevas)
+        }
+    }
+
+    suspend fun guardarPerfil(alias: String, usuarioID: Int? = null) {
+        val nombre = alias.trim()
+        require(nombre.length in 1..40) { "Ingresa un alias de 1 a 40 caracteres" }
+        db.withTransaction {
+            require(usuarios.listar().none { it.id != usuarioID && it.alias.equals(nombre, ignoreCase = true) }) {
+                "Ese nombre ya está en uso"
+            }
+            if (usuarioID == null) {
+                obtenerUsuarioActivo()
+                val id = usuarios.insertar(Usuario(alias = nombre)).toInt()
+                usuarios.marcarActivo(id)
+            } else {
+                exigirUsuarioActivo(usuarioID)
+                usuarios.cambiarAlias(usuarioID, nombre)
+            }
+        }
+    }
+
+    suspend fun cambiarPerfil(id: Int) {
+        db.withTransaction {
+            require(usuarios.listar().any { it.id == id }) { "El perfil ya no está disponible" }
+            usuarios.marcarActivo(id)
+        }
+    }
+
+    suspend fun iniciarVisita(usuarioID: Int, gasolineraID: Int, llegadaEn: Long = System.currentTimeMillis()) {
+        db.withTransaction {
+            exigirUsuarioActivo(usuarioID)
+            require(!visitas.tieneActiva(usuarioID)) { "Finaliza la visita en curso antes de iniciar otra" }
+            requireNotNull(gasolineras.buscar(gasolineraID)) { "La gasolinera ya no está disponible" }
+            visitas.insertar(VisitaGasolinera(usuarioID = usuarioID, gasolineraID = gasolineraID, llegadaEn = llegadaEn))
+        }
+    }
+
+    suspend fun finalizarVisita(usuarioID: Int, visitaID: Long, salidaEn: Long = System.currentTimeMillis()) {
+        db.withTransaction {
+            exigirUsuarioActivo(usuarioID)
+            require(visitas.finalizar(visitaID, usuarioID, salidaEn) == 1) { "La visita ya no está en curso" }
+        }
+    }
+
+    // Se llama dentro de una transacción para crear un solo perfil en una instalación nueva.
+    private suspend fun obtenerUsuarioActivo(): Usuario {
+        usuarios.buscarActivo()?.let { return it }
+        val perfil = Usuario(alias = "Mi perfil", activo = true)
+        return perfil.copy(id = usuarios.insertar(perfil).toInt())
+    }
+
+    private suspend fun exigirUsuarioActivo(usuarioID: Int): Int {
+        require(obtenerUsuarioActivo().id == usuarioID) { "El perfil activo cambió. Intenta de nuevo" }
+        return usuarioID
     }
 
     suspend fun guardarEvaluacion(evaluacion: EvaluacionServicio) {

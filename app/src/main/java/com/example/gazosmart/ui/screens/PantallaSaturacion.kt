@@ -60,6 +60,10 @@ fun PantallaSaturacion(
             SelectorGasolinera(listaGasolineras, seleccionada) { gasolineraID = it.id }
 
             Text("Registrar lo que observaste", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "La fila y la espera estimada sirven como referencia para elegir una estación.",
+                style = MaterialTheme.typography.bodyMedium
+            )
             OutlinedTextField(
                 value = vehiculos,
                 onValueChange = {

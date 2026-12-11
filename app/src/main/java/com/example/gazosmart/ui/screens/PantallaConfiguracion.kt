@@ -68,6 +68,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import com.example.gazosmart.ServicioSacudida
 import com.example.gazosmart.model.PreferenciasUsuario
+import com.example.gazosmart.model.Usuario
 import com.example.gazosmart.model.Vehiculo
 import com.example.gazosmart.prioridadesBusquedaDisponibles
 import com.example.gazosmart.tiposVehiculoDisponibles
@@ -79,20 +80,28 @@ private val radiosDisponiblesKm = listOf(5.0, 10.0, 15.0, 25.0)
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PantallaConfiguracion(
+    usuarios: List<Usuario>,
+    usuarioActivo: Usuario,
     preferencias: PreferenciasUsuario,
     vehiculos: List<Vehiculo>,
     guardando: Boolean,
     vehiculoGuardado: Boolean,
+    perfilGuardado: Boolean,
     onAtenderGuardado: () -> Unit,
+    onGuardarPerfil: (String, Int?) -> Unit,
+    onCambiarPerfil: (Int) -> Unit,
     onGuardarPreferencias: (PreferenciasUsuario) -> Unit,
     onGuardarVehiculo: (Vehiculo) -> Unit,
     onActivarVehiculo: (Vehiculo) -> Unit,
     onEliminarVehiculo: (Vehiculo) -> Unit,
     onProbarVoz: () -> Unit
 ) {
-    var mostrarFormularioVehiculo by rememberSaveable { mutableStateOf(false) }
-    var vehiculoEditandoId by rememberSaveable { mutableStateOf<Int?>(null) }
-    var vehiculoPorEliminar by remember { mutableStateOf<Vehiculo?>(null) }
+    var mostrarFormularioVehiculo by rememberSaveable(usuarioActivo.id) { mutableStateOf(false) }
+    var vehiculoEditandoId by rememberSaveable(usuarioActivo.id) { mutableStateOf<Int?>(null) }
+    var vehiculoPorEliminar by remember(usuarioActivo.id) { mutableStateOf<Vehiculo?>(null) }
+    var mostrarEditorPerfil by rememberSaveable { mutableStateOf(false) }
+    var renombrarPerfil by rememberSaveable { mutableStateOf(false) }
+    var aliasPerfil by rememberSaveable { mutableStateOf("") }
 
     LaunchedEffect(vehiculoGuardado) {
         if (vehiculoGuardado) {
@@ -102,6 +111,43 @@ fun PantallaConfiguracion(
         }
     }
 
+    LaunchedEffect(perfilGuardado) {
+        if (perfilGuardado) {
+            mostrarEditorPerfil = false
+            onAtenderGuardado()
+        }
+    }
+
+    if (mostrarEditorPerfil) {
+        val alias = aliasPerfil.trim()
+        val perfilEditado = usuarioActivo.id.takeIf { renombrarPerfil }
+        val aliasOcupado = usuarios.any { it.id != perfilEditado && it.alias.equals(alias, ignoreCase = true) }
+        AlertDialog(
+            onDismissRequest = { if (!guardando) mostrarEditorPerfil = false },
+            title = { Text(if (renombrarPerfil) "Cambiar nombre del perfil" else "Nuevo perfil") },
+            text = {
+                OutlinedTextField(
+                    value = aliasPerfil,
+                    onValueChange = { aliasPerfil = it.take(40) },
+                    label = { Text("Nombre o alias") },
+                    singleLine = true,
+                    isError = aliasOcupado,
+                    supportingText = if (aliasOcupado) ({ Text("Ese nombre ya está en uso") }) else null,
+                    enabled = !guardando
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { onGuardarPerfil(alias, perfilEditado) },
+                    enabled = !guardando && alias.isNotEmpty() && !aliasOcupado
+                ) { Text("Guardar perfil") }
+            },
+            dismissButton = {
+                TextButton(onClick = { mostrarEditorPerfil = false }, enabled = !guardando) { Text("Cancelar") }
+            }
+        )
+    }
+
     val vehiculoEditar = remember(vehiculos, vehiculoEditandoId) {
         vehiculos.firstOrNull { it.id == vehiculoEditandoId }
     }
@@ -109,6 +155,7 @@ fun PantallaConfiguracion(
     if (mostrarFormularioVehiculo) {
         DialogoFormularioVehiculo(
             vehiculoInicial = vehiculoEditar,
+            usuarioID = usuarioActivo.id,
             guardando = guardando,
             onCancelar = {
                 mostrarFormularioVehiculo = false
@@ -140,6 +187,36 @@ fun PantallaConfiguracion(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        item(key = "perfil") {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Perfiles locales", style = MaterialTheme.typography.titleLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (usuario in usuarios) {
+                            FilterChip(
+                                selected = usuario.id == usuarioActivo.id,
+                                onClick = { onCambiarPerfil(usuario.id) },
+                                enabled = !guardando,
+                                label = { Text(usuario.alias) }
+                            )
+                        }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = {
+                            renombrarPerfil = false
+                            aliasPerfil = ""
+                            mostrarEditorPerfil = true
+                        }, enabled = !guardando) { Text("Nuevo perfil") }
+                        TextButton(onClick = {
+                            renombrarPerfil = true
+                            aliasPerfil = usuarioActivo.alias
+                            mostrarEditorPerfil = true
+                        }, enabled = !guardando) { Text("Cambiar nombre") }
+                    }
+                }
+            }
+        }
+
         item(key = "preferencias") {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -456,6 +533,7 @@ private fun AjusteSacudidaSegundoPlano() {
 @Composable
 private fun DialogoFormularioVehiculo(
     vehiculoInicial: Vehiculo?,
+    usuarioID: Int,
     guardando: Boolean,
     onCancelar: () -> Unit,
     onGuardar: (Vehiculo) -> Unit
@@ -540,7 +618,8 @@ private fun DialogoFormularioVehiculo(
                         nombre = nombre.trim(),
                         tipo = tipo,
                         rendimientoKmPorLitro = kmL,
-                        activo = marcarActivo
+                        activo = marcarActivo,
+                        usuarioID = usuarioID
                     )
                     if (!validarVehiculo(candidato)) {
                         error = "Completa el nombre y un rendimiento entre 0.1 y 150 km/L"
