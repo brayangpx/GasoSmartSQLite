@@ -33,7 +33,7 @@ interface GasolineraDao {
     suspend fun insertar(gasolinera: Gasolinera)
 
     @Update
-    suspend fun actualizar(gasolinera: Gasolinera)
+    suspend fun actualizar(gasolinera: Gasolinera): Int
 
     @Upsert
     suspend fun guardarImportadas(gasolineras: List<Gasolinera>)
@@ -72,7 +72,7 @@ interface VehiculoDao {
     suspend fun insertar(vehiculo: Vehiculo): Long
 
     @Update
-    suspend fun actualizar(vehiculo: Vehiculo)
+    suspend fun actualizar(vehiculo: Vehiculo): Int
 
     @Query("DELETE FROM vehiculos WHERE id = :id")
     suspend fun eliminar(id: Int): Int

@@ -90,13 +90,15 @@ class GasolineraRepository internal constructor(
         require(validarGasolinera(gasolinera)) { "Verifica los datos de la gasolinera" }
         db.withTransaction {
             if (gasolinera.id == 0) {
-                gasolineras.insertar(gasolinera.copy(permiso = null))
+                gasolineras.insertar(gasolinera)
             } else {
-                val actual = checkNotNull(gasolineras.buscar(gasolinera.id))
+                val actual = requireNotNull(gasolineras.buscar(gasolinera.id)) {
+                    "La gasolinera ya no está disponible"
+                }
                 require(actual.permiso == null) {
                     "Las gasolineras de la API no pueden editarse manualmente"
                 }
-                gasolineras.actualizar(gasolinera.copy(permiso = null))
+                check(gasolineras.actualizar(gasolinera) == 1)
             }
         }
     }
@@ -104,7 +106,7 @@ class GasolineraRepository internal constructor(
     suspend fun eliminarGasolinera(id: Int) {
         val eliminadas = gasolineras.eliminarManual(id)
         require(eliminadas == 1) {
-            "Las gasolineras de la API no pueden eliminarse manualmente"
+            "Solo se pueden eliminar gasolineras registradas manualmente que sigan en el catálogo"
         }
     }
 
@@ -119,8 +121,9 @@ class GasolineraRepository internal constructor(
                     vehiculos.marcarActivo(nuevoId)
                 }
             } else {
-                checkNotNull(vehiculos.buscar(vehiculo.id))
-                vehiculos.actualizar(vehiculo.copy(activo = debeSerActivo))
+                require(vehiculos.actualizar(vehiculo.copy(activo = debeSerActivo)) == 1) {
+                    "El vehículo ya no está disponible"
+                }
                 if (debeSerActivo) {
                     vehiculos.marcarActivo(vehiculo.id)
                 }
