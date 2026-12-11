@@ -24,14 +24,14 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class UbicacionGasolineraTest {
     @Test
-    fun migraLaBaseDesdeV1HastaV3YCompletaElMunicipioSinBorrarDatosLocales() = runBlocking {
+    fun migraLaBaseDesdeV1HastaV4YCompletaElMunicipioSinBorrarDatosLocales() = runBlocking {
         val contexto = InstrumentationRegistry.getInstrumentation().targetContext
         val nombreDb = "prueba-municipio-${UUID.randomUUID()}.db"
         val permiso = "PL/658/EXP/ES/2015"
         crearBaseAnterior(contexto, nombreDb, permiso)
 
         val db = Room.databaseBuilder(contexto, GasoSmartDatabase::class.java, nombreDb)
-            .addMigrations(GasoSmartDatabase.MIGRACION_1_2, GasoSmartDatabase.MIGRACION_2_3)
+            .addMigrations(GasoSmartDatabase.MIGRACION_1_2, GasoSmartDatabase.MIGRACION_2_3, GasoSmartDatabase.MIGRACION_3_4)
             .build()
         try {
             val repositorio = GasolineraRepository(
@@ -89,6 +89,33 @@ class UbicacionGasolineraTest {
     }
 
     @Test
+    fun migraLosVehiculosYPreferenciasDeV3AlPerfilInicial() = runBlocking {
+        val contexto = InstrumentationRegistry.getInstrumentation().targetContext
+        val nombreDb = "prueba-perfil-${UUID.randomUUID()}.db"
+        crearBaseAnterior(contexto, nombreDb, "PL/658/EXP/ES/2015", version = 3)
+        val db = Room.databaseBuilder(contexto, GasoSmartDatabase::class.java, nombreDb)
+            .addMigrations(GasoSmartDatabase.MIGRACION_3_4)
+            .build()
+        try {
+            val datos = GasolineraRepository(db, descargar = { emptyList() }).observarDatos().first()
+            assertEquals("Mi perfil", datos.usuarioActivo.alias)
+            assertEquals(1, datos.usuarioActivo.id)
+            assertEquals(7, datos.vehiculos.single().id)
+            assertEquals(1, datos.vehiculos.single().usuarioID)
+            assertEquals("Auto de prueba", datos.vehiculoActivo?.nombre)
+            assertEquals("Premium", datos.preferencias.combustibleHabitual)
+            assertEquals("Menor distancia", datos.preferencias.prioridadBusqueda)
+            assertEquals(15.0, datos.preferencias.radioBusquedaKm, 0.0)
+            assertFalse(datos.preferencias.vozAutomatica)
+            assertEquals(2, datos.gasolineras.size)
+            assertEquals(29, datos.evaluaciones.single().gasolineraID)
+        } finally {
+            db.close()
+            contexto.deleteDatabase(nombreDb)
+        }
+    }
+
+    @Test
     fun buscaSoloPorNombreOMunicipio() {
         val gasolinera = Gasolinera(
             nombre = "Estación Hipódromo",
@@ -102,8 +129,8 @@ class UbicacionGasolineraTest {
         assertFalse(coincideBusqueda(gasolinera, "PL/658"))
     }
 
-    private fun crearBaseAnterior(contexto: Context, nombre: String, permiso: String) {
-        val recurso = "com.example.gazosmart.data.GasoSmartDatabase/1.json"
+    private fun crearBaseAnterior(contexto: Context, nombre: String, permiso: String, version: Int = 1) {
+        val recurso = "com.example.gazosmart.data.GasoSmartDatabase/$version.json"
         val archivo = InstrumentationRegistry.getInstrumentation().context.assets.open(recurso)
         val esquema = archivo.bufferedReader().use {
             JSONObject(it.readText()).getJSONObject("database")
@@ -136,7 +163,17 @@ class UbicacionGasolineraTest {
                 "INSERT INTO evaluaciones_servicio (gasolineraID, atencion, limpieza, rapidez, comentario, fecha) " +
                     "VALUES (29, 4, 5, 4, '', '2026-12-02')"
             )
-            db.version = 1
+            if (version == 3) {
+                db.execSQL(
+                    "INSERT INTO vehiculos (id, nombre, tipo, rendimientoKmPorLitro, activo) " +
+                        "VALUES (7, 'Auto de prueba', 'Auto', 17.0, 1)"
+                )
+                db.execSQL(
+                    "INSERT INTO preferencias_usuario (id, combustibleHabitual, prioridadBusqueda, radioBusquedaKm, vozAutomatica) " +
+                        "VALUES (1, 'Premium', 'Menor distancia', 15.0, 0)"
+                )
+            }
+            db.version = version
         }
     }
 }

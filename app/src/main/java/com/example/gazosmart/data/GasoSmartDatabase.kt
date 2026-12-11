@@ -10,7 +10,9 @@ import com.example.gazosmart.model.EvaluacionServicio
 import com.example.gazosmart.model.Gasolinera
 import com.example.gazosmart.model.PreferenciasUsuario
 import com.example.gazosmart.model.ReporteSaturacion
+import com.example.gazosmart.model.Usuario
 import com.example.gazosmart.model.Vehiculo
+import com.example.gazosmart.model.VisitaGasolinera
 
 @Database(
     entities = [
@@ -18,9 +20,11 @@ import com.example.gazosmart.model.Vehiculo
         EvaluacionServicio::class,
         ReporteSaturacion::class,
         Vehiculo::class,
-        PreferenciasUsuario::class
+        PreferenciasUsuario::class,
+        Usuario::class,
+        VisitaGasolinera::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class GasoSmartDatabase : RoomDatabase() {
@@ -29,6 +33,8 @@ abstract class GasoSmartDatabase : RoomDatabase() {
     abstract fun reportes(): ReporteSaturacionDao
     abstract fun vehiculos(): VehiculoDao
     abstract fun preferencias(): PreferenciasDao
+    abstract fun usuarios(): UsuarioDao
+    abstract fun visitas(): VisitaGasolineraDao
 
     companion object {
         internal val MIGRACION_1_2 = object : Migration(1, 2) {
@@ -60,6 +66,79 @@ abstract class GasoSmartDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRACION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE usuarios (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        alias TEXT NOT NULL,
+                        activo INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("INSERT INTO usuarios (id, alias, activo) VALUES (1, 'Mi perfil', 1)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE vehiculos_con_usuario (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        nombre TEXT NOT NULL,
+                        tipo TEXT NOT NULL,
+                        rendimientoKmPorLitro REAL NOT NULL,
+                        activo INTEGER NOT NULL,
+                        usuarioID INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO vehiculos_con_usuario (id, nombre, tipo, rendimientoKmPorLitro, activo, usuarioID)
+                    SELECT id, nombre, tipo, rendimientoKmPorLitro, activo, 1 FROM vehiculos
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE vehiculos")
+                db.execSQL("ALTER TABLE vehiculos_con_usuario RENAME TO vehiculos")
+                db.execSQL("CREATE INDEX index_vehiculos_usuarioID ON vehiculos(usuarioID)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE preferencias_con_usuario (
+                        usuarioID INTEGER NOT NULL PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
+                        combustibleHabitual TEXT NOT NULL,
+                        prioridadBusqueda TEXT NOT NULL,
+                        radioBusquedaKm REAL NOT NULL,
+                        vozAutomatica INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO preferencias_con_usuario
+                        (usuarioID, combustibleHabitual, prioridadBusqueda, radioBusquedaKm, vozAutomatica)
+                    SELECT id, combustibleHabitual, prioridadBusqueda, radioBusquedaKm, vozAutomatica
+                    FROM preferencias_usuario WHERE id = 1
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE preferencias_usuario")
+                db.execSQL("ALTER TABLE preferencias_con_usuario RENAME TO preferencias_usuario")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE visitas_gasolinera (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        usuarioID INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+                        gasolineraID INTEGER NOT NULL REFERENCES gasolineras(id) ON DELETE CASCADE,
+                        llegadaEn INTEGER NOT NULL,
+                        salidaEn INTEGER
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX index_visitas_gasolinera_usuarioID_salidaEn ON visitas_gasolinera(usuarioID, salidaEn)")
+                db.execSQL("CREATE INDEX index_visitas_gasolinera_gasolineraID ON visitas_gasolinera(gasolineraID)")
+            }
+        }
+
         private var instancia: GasoSmartDatabase? = null
 
         @Synchronized
@@ -68,7 +147,7 @@ abstract class GasoSmartDatabase : RoomDatabase() {
                 contexto.applicationContext,
                 GasoSmartDatabase::class.java,
                 "gazosmart.db"
-            ).addMigrations(MIGRACION_1_2, MIGRACION_2_3).build().also { instancia = it }
+            ).addMigrations(MIGRACION_1_2, MIGRACION_2_3, MIGRACION_3_4).build().also { instancia = it }
         }
     }
 }

@@ -10,7 +10,9 @@ import com.example.gazosmart.model.EvaluacionServicio
 import com.example.gazosmart.model.Gasolinera
 import com.example.gazosmart.model.PreferenciasUsuario
 import com.example.gazosmart.model.ReporteSaturacion
+import com.example.gazosmart.model.Usuario
 import com.example.gazosmart.model.Vehiculo
+import com.example.gazosmart.model.VisitaGasolinera
 
 @Dao
 interface GasolineraDao {
@@ -62,11 +64,11 @@ interface ReporteSaturacionDao {
 
 @Dao
 interface VehiculoDao {
-    @Query("SELECT * FROM vehiculos ORDER BY activo DESC, nombre COLLATE NOCASE, id")
-    suspend fun listar(): List<Vehiculo>
+    @Query("SELECT * FROM vehiculos WHERE usuarioID = :usuarioID ORDER BY activo DESC, nombre COLLATE NOCASE, id")
+    suspend fun listar(usuarioID: Int): List<Vehiculo>
 
-    @Query("SELECT * FROM vehiculos WHERE id = :id")
-    suspend fun buscar(id: Int): Vehiculo?
+    @Query("SELECT * FROM vehiculos WHERE id = :id AND usuarioID = :usuarioID")
+    suspend fun buscar(id: Int, usuarioID: Int): Vehiculo?
 
     @Insert
     suspend fun insertar(vehiculo: Vehiculo): Long
@@ -74,21 +76,56 @@ interface VehiculoDao {
     @Update
     suspend fun actualizar(vehiculo: Vehiculo): Int
 
-    @Query("DELETE FROM vehiculos WHERE id = :id")
-    suspend fun eliminar(id: Int): Int
+    @Query("DELETE FROM vehiculos WHERE id = :id AND usuarioID = :usuarioID")
+    suspend fun eliminar(id: Int, usuarioID: Int): Int
 
-    @Query("UPDATE vehiculos SET activo = CASE WHEN id = :id THEN 1 ELSE 0 END")
-    suspend fun marcarActivo(id: Int)
-
-    @Query("UPDATE vehiculos SET activo = 0")
-    suspend fun desactivarTodos()
+    @Query("UPDATE vehiculos SET activo = (id = :id) WHERE usuarioID = :usuarioID")
+    suspend fun marcarActivo(id: Int, usuarioID: Int)
 }
 
 @Dao
 interface PreferenciasDao {
-    @Query("SELECT * FROM preferencias_usuario WHERE id = 1")
-    suspend fun obtener(): PreferenciasUsuario?
+    @Query("SELECT * FROM preferencias_usuario WHERE usuarioID = :usuarioID")
+    suspend fun obtener(usuarioID: Int): PreferenciasUsuario?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun guardar(preferencias: PreferenciasUsuario)
+}
+
+@Dao
+interface UsuarioDao {
+    @Query("SELECT * FROM usuarios ORDER BY activo DESC, alias COLLATE NOCASE, id")
+    suspend fun listar(): List<Usuario>
+
+    @Query("SELECT * FROM usuarios WHERE activo = 1 LIMIT 1")
+    suspend fun buscarActivo(): Usuario?
+
+    @Insert
+    suspend fun insertar(usuario: Usuario): Long
+
+    @Query("UPDATE usuarios SET alias = :alias WHERE id = :id")
+    suspend fun cambiarAlias(id: Int, alias: String)
+
+    @Query("UPDATE usuarios SET activo = (id = :id)")
+    suspend fun marcarActivo(id: Int)
+}
+
+@Dao
+interface VisitaGasolineraDao {
+    @Query("SELECT * FROM visitas_gasolinera WHERE usuarioID = :usuarioID ORDER BY llegadaEn DESC, id DESC")
+    suspend fun listar(usuarioID: Int): List<VisitaGasolinera>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM visitas_gasolinera WHERE usuarioID = :usuarioID AND salidaEn IS NULL)")
+    suspend fun tieneActiva(usuarioID: Int): Boolean
+
+    @Insert
+    suspend fun insertar(visita: VisitaGasolinera)
+
+    @Query(
+        """
+        UPDATE visitas_gasolinera SET salidaEn = MAX(:salidaEn, llegadaEn)
+        WHERE id = :id AND usuarioID = :usuarioID AND salidaEn IS NULL
+        """
+    )
+    suspend fun finalizar(id: Long, usuarioID: Int, salidaEn: Long): Int
 }
