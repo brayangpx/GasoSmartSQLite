@@ -32,6 +32,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,8 +112,8 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
     var mensajeActualizacion by remember { mutableStateOf<String?>(null) }
     var errorActualizacion by remember { mutableStateOf(false) }
 
-    // Detector de movimiento (acelerómetro) activo mientras GazoSmart está abierta
-    DetectorSacudidaActivo(habilitado = datos != null && !mostrarBusquedaRapida) {
+    val sacudidaEnSegundoPlano by ServicioSacudida.activo.collectAsState()
+    DetectorSacudidaActivo(habilitado = datos != null && !mostrarBusquedaRapida && !sacudidaEnSegundoPlano) {
         mostrarBusquedaRapida = true
     }
 

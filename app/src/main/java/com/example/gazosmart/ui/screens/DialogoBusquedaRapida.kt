@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,12 +60,15 @@ fun DialogoBusquedaRapida(
     ubicacionActual: CoordenadaUsuario?,
     narrador: NarradorVoz,
     onUbicacionObtenida: (CoordenadaUsuario) -> Unit,
-    onCerrar: () -> Unit
+    onCerrar: () -> Unit,
+    enVentanaPropia: Boolean = false,
+    onPrepararSeleccion: suspend () -> Boolean = { true },
+    onRutaAbierta: () -> Unit = onCerrar
 ) {
     val contexto = LocalContext.current
     val scope = rememberCoroutineScope()
     var procesando by remember { mutableStateOf(false) }
-    var prioridadPendientePermiso by remember { mutableStateOf<String?>(null) }
+    var prioridadPendientePermiso by rememberSaveable { mutableStateOf<String?>(null) }
     var mensajeError by remember { mutableStateOf<String?>(null) }
 
     fun ejecutarSeleccion(prioridadElegida: String) {
@@ -116,8 +120,7 @@ fun DialogoBusquedaRapida(
                 narrador.hablar(guion, recomendacion.gasolinera.id)
             }
 
-            onCerrar()
-            abrirRutaGoogleMaps(contexto, recomendacion.gasolinera)
+            if (abrirRutaGoogleMaps(contexto, recomendacion.gasolinera)) onRutaAbierta()
         }
     }
 
@@ -136,23 +139,29 @@ fun DialogoBusquedaRapida(
     }
 
     fun alTocarOpcion(prioridad: String) {
-        if (tienePermisoUbicacion(contexto)) {
-            ejecutarSeleccion(prioridad)
-        } else {
-            prioridadPendientePermiso = prioridad
-            lanzadorPermiso.launch(
-                arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
+        if (procesando || prioridadPendientePermiso != null) return
+        procesando = true
+        mensajeError = null
+        scope.launch {
+            val puedeContinuar = onPrepararSeleccion()
+            procesando = false
+            if (!puedeContinuar) {
+                mensajeError = "Desbloquea el teléfono para iniciar la ruta."
+            } else if (tienePermisoUbicacion(contexto)) {
+                ejecutarSeleccion(prioridad)
+            } else {
+                prioridadPendientePermiso = prioridad
+                lanzadorPermiso.launch(
+                    arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    )
                 )
-            )
+            }
         }
     }
 
-    Dialog(
-        onDismissRequest = { if (!procesando) onCerrar() },
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    val contenido: @Composable () -> Unit = {
         Surface(
             shape = MaterialTheme.shapes.extraLarge,
             tonalElevation = 8.dp,
@@ -184,7 +193,7 @@ fun DialogoBusquedaRapida(
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             "Combustible: ${preferencias.combustibleHabitual}" +
-                                (vehiculoActivo?.let { " · ${it.nombre}" } ?: ""),
+                                (vehiculoActivo?.takeUnless { enVentanaPropia }?.let { " · ${it.nombre}" } ?: ""),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSecondaryContainer
                         )
@@ -276,5 +285,14 @@ fun DialogoBusquedaRapida(
                 }
             }
         }
+    }
+    if (enVentanaPropia) {
+        contenido()
+    } else {
+        Dialog(
+            onDismissRequest = { if (!procesando) onCerrar() },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            content = contenido
+        )
     }
 }

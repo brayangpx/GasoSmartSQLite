@@ -1,5 +1,16 @@
 package com.example.gazosmart.ui.screens
 
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorManager
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -38,20 +49,29 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withResumed
+import com.example.gazosmart.ServicioSacudida
 import com.example.gazosmart.model.PreferenciasUsuario
 import com.example.gazosmart.model.Vehiculo
 import com.example.gazosmart.prioridadesBusquedaDisponibles
 import com.example.gazosmart.tiposVehiculoDisponibles
 import com.example.gazosmart.validarVehiculo
+import kotlinx.coroutines.launch
 
 private val radiosDisponiblesKm = listOf(5.0, 10.0, 15.0, 25.0)
 
@@ -202,6 +222,10 @@ fun PantallaConfiguracion(
             }
         }
 
+        item(key = "gesto_segundo_plano") {
+            AjusteSacudidaSegundoPlano()
+        }
+
         item(key = "encabezado-vehiculos") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -328,6 +352,96 @@ fun PantallaConfiguracion(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AjusteSacudidaSegundoPlano() {
+    val contexto = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val scope = rememberCoroutineScope()
+    val activo by ServicioSacudida.activo.collectAsState()
+    val tieneAcelerometro = remember(contexto) {
+        val sensores = contexto.getSystemService(SensorManager::class.java)
+        sensores?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER, true) != null ||
+            sensores?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null
+    }
+    val permisoNotificaciones = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {}
+
+    fun activar() {
+        val servicio = Intent(contexto, ServicioSacudida::class.java)
+        val iniciado = runCatching { ContextCompat.startForegroundService(contexto, servicio) }.isSuccess
+        if (!iniciado) {
+            Toast.makeText(contexto, "No se pudo activar el gesto.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(contexto, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            permisoNotificaciones.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    val permisoApertura = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        scope.launch {
+            lifecycle.withResumed {
+                if (Settings.canDrawOverlays(contexto)) activar()
+            }
+        }
+    }
+
+    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    "Gesto con la pantalla apagada",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Switch(
+                    checked = activo,
+                    enabled = tieneAcelerometro,
+                    onCheckedChange = { habilitar ->
+                        when {
+                            !habilitar -> contexto.stopService(Intent(contexto, ServicioSacudida::class.java))
+                            Settings.canDrawOverlays(contexto) -> activar()
+                            else -> {
+                                try {
+                                    permisoApertura.launch(
+                                        Intent(
+                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            "package:${contexto.packageName}".toUri()
+                                        )
+                                    )
+                                } catch (_: ActivityNotFoundException) {
+                                    Toast.makeText(
+                                        contexto,
+                                        "Habilita «Mostrar sobre otras apps» para GazoSmart en Ajustes.",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        }
+                    }
+                )
+            }
+            Text(
+                when {
+                    !tieneAcelerometro -> "Este teléfono no tiene acelerómetro disponible."
+                    activo -> "Sacude el teléfono para abrir el menú de búsqueda rápida."
+                    else -> "Permite «Mostrar sobre otras apps» para abrir el menú al sacudir el teléfono."
+                },
+                style = MaterialTheme.typography.bodySmall
+            )
         }
     }
 }

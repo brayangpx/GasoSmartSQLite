@@ -5,6 +5,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -19,6 +20,53 @@ private const val UMBRAL_FUERZA_G = 2.25f
 private const val VENTANA_SACUDIDAS_MS = 750L
 private const val ENFRIAMIENTO_ENTRE_ACTIVACIONES_MS = 1600L
 private const val SACUDIDAS_REQUERIDAS = 2
+
+internal fun registrarDetectorSacudida(
+    sensorManager: SensorManager,
+    acelerometro: Sensor,
+    onSacudida: () -> Unit
+): SensorEventListener? {
+    var conteoSacudidas = 0
+    var primerMovimientoMs = 0L
+    var ultimaActivacionMs = 0L
+
+    val listener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent?) {
+            val valores = event?.values ?: return
+            if (valores.size < 3) return
+
+            val gx = valores[0] / SensorManager.GRAVITY_EARTH
+            val gy = valores[1] / SensorManager.GRAVITY_EARTH
+            val gz = valores[2] / SensorManager.GRAVITY_EARTH
+            val fuerzaG = sqrt(gx * gx + gy * gy + gz * gz)
+
+            if (fuerzaG >= UMBRAL_FUERZA_G) {
+                val ahora = SystemClock.elapsedRealtime()
+                if (ahora - ultimaActivacionMs < ENFRIAMIENTO_ENTRE_ACTIVACIONES_MS) {
+                    return
+                }
+                if (primerMovimientoMs == 0L || ahora - primerMovimientoMs > VENTANA_SACUDIDAS_MS) {
+                    primerMovimientoMs = ahora
+                    conteoSacudidas = 1
+                } else {
+                    conteoSacudidas++
+                }
+
+                if (conteoSacudidas >= SACUDIDAS_REQUERIDAS) {
+                    conteoSacudidas = 0
+                    primerMovimientoMs = 0L
+                    ultimaActivacionMs = ahora
+                    onSacudida()
+                }
+            }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+    return listener.takeIf {
+        sensorManager.registerListener(it, acelerometro, SensorManager.SENSOR_DELAY_UI)
+    }
+}
 
 @Composable
 fun DetectorSacudidaActivo(
@@ -41,60 +89,16 @@ fun DetectorSacudidaActivo(
             return@DisposableEffect onDispose { }
         }
 
-        var conteoSacudidas = 0
-        var primerMovimientoMs = 0L
-        var ultimaActivacionMs = 0L
-
-        val listener = object : SensorEventListener {
-            override fun onSensorChanged(event: SensorEvent?) {
-                val valores = event?.values ?: return
-                if (valores.size < 3) return
-
-                val gx = valores[0] / SensorManager.GRAVITY_EARTH
-                val gy = valores[1] / SensorManager.GRAVITY_EARTH
-                val gz = valores[2] / SensorManager.GRAVITY_EARTH
-                val fuerzaG = sqrt(gx * gx + gy * gy + gz * gz)
-
-                if (fuerzaG >= UMBRAL_FUERZA_G) {
-                    val ahora = System.currentTimeMillis()
-                    if (ahora - ultimaActivacionMs < ENFRIAMIENTO_ENTRE_ACTIVACIONES_MS) {
-                        return
-                    }
-                    if (primerMovimientoMs == 0L || ahora - primerMovimientoMs > VENTANA_SACUDIDAS_MS) {
-                        primerMovimientoMs = ahora
-                        conteoSacudidas = 1
-                    } else {
-                        conteoSacudidas++
-                    }
-
-                    if (conteoSacudidas >= SACUDIDAS_REQUERIDAS) {
-                        conteoSacudidas = 0
-                        primerMovimientoMs = 0L
-                        ultimaActivacionMs = ahora
-                        callbackActual()
-                    }
-                }
-            }
-
-            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
-        }
-
-        var registrado = false
+        var listener: SensorEventListener? = null
         fun registrar() {
-            if (!registrado) {
-                registrado = sensorManager.registerListener(
-                    listener,
-                    acelerometro,
-                    SensorManager.SENSOR_DELAY_UI
-                )
+            if (listener == null) {
+                listener = registrarDetectorSacudida(sensorManager, acelerometro) { callbackActual() }
             }
         }
 
         fun desregistrar() {
-            if (registrado) {
-                sensorManager.unregisterListener(listener)
-                registrado = false
-            }
+            listener?.let { sensorManager.unregisterListener(it) }
+            listener = null
         }
 
         val observer = LifecycleEventObserver { _, evento ->

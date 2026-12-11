@@ -47,7 +47,7 @@ fun abrirRutaGoogleMaps(contexto: Context, gasolinera: Gasolinera): Boolean {
     } catch (_: ActivityNotFoundException) {
         // 2. Respaldo universal (abre Google Maps en navegador u otra app de mapas instalada)
         val urlRespaldo = Uri.parse(
-            "https://www.google.com/maps/dir/?api=1&destination=$destinoWeb&travelmode=driving"
+            "https://www.google.com/maps/dir/?api=1&destination=$destinoWeb&travelmode=driving&dir_action=navigate"
         )
         val intentWeb = Intent(Intent.ACTION_VIEW, urlRespaldo).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
