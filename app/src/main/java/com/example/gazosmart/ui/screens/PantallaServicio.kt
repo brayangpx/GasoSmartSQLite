@@ -16,9 +16,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -32,15 +34,29 @@ fun PantallaServicio(
     listaGasolineras: List<Gasolinera>,
     listaEvaluaciones: List<EvaluacionServicio>,
     guardando: Boolean,
-    onGuardar: (EvaluacionServicio, () -> Unit) -> Unit
+    evaluacionGuardada: Boolean,
+    onAtenderGuardado: () -> Unit,
+    onGuardar: (EvaluacionServicio) -> Unit
 ) {
-    var gasolineraID by remember { mutableStateOf<Int?>(null) }
-    var atencion by remember { mutableStateOf("") }
-    var limpieza by remember { mutableStateOf("") }
-    var rapidez by remember { mutableStateOf("") }
-    var comentario by remember { mutableStateOf("") }
-    var fecha by remember { mutableStateOf("") }
+    var gasolineraID by rememberSaveable { mutableStateOf<Int?>(null) }
+    var atencion by rememberSaveable { mutableStateOf("") }
+    var limpieza by rememberSaveable { mutableStateOf("") }
+    var rapidez by rememberSaveable { mutableStateOf("") }
+    var comentario by rememberSaveable { mutableStateOf("") }
+    var fecha by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
+
+    LaunchedEffect(evaluacionGuardada) {
+        if (evaluacionGuardada) {
+            error = ""
+            atencion = ""
+            limpieza = ""
+            rapidez = ""
+            comentario = ""
+            fecha = ""
+            onAtenderGuardado()
+        }
+    }
 
     val seleccionada = listaGasolineras.firstOrNull { it.id == gasolineraID }
     val evaluaciones = remember(listaEvaluaciones, gasolineraID) {
@@ -114,7 +130,7 @@ fun PantallaServicio(
             )
 
             if (error.isNotEmpty()) {
-                Text(error)
+                Text(error, color = MaterialTheme.colorScheme.error)
             }
 
             Button(
@@ -144,14 +160,7 @@ fun PantallaServicio(
                             fecha = fecha
                         )
 
-                        onGuardar(evaluacion) {
-                            error = ""
-                            atencion = ""
-                            limpieza = ""
-                            rapidez = ""
-                            comentario = ""
-                            fecha = ""
-                        }
+                        onGuardar(evaluacion)
                     }
                 },
                 modifier = Modifier.fillMaxWidth()

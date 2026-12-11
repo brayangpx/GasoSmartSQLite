@@ -49,6 +49,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,8 +82,10 @@ fun PantallaConfiguracion(
     preferencias: PreferenciasUsuario,
     vehiculos: List<Vehiculo>,
     guardando: Boolean,
+    vehiculoGuardado: Boolean,
+    onAtenderGuardado: () -> Unit,
     onGuardarPreferencias: (PreferenciasUsuario) -> Unit,
-    onGuardarVehiculo: (Vehiculo, alTerminar: () -> Unit) -> Unit,
+    onGuardarVehiculo: (Vehiculo) -> Unit,
     onActivarVehiculo: (Vehiculo) -> Unit,
     onEliminarVehiculo: (Vehiculo) -> Unit,
     onProbarVoz: () -> Unit
@@ -90,6 +93,14 @@ fun PantallaConfiguracion(
     var mostrarFormularioVehiculo by rememberSaveable { mutableStateOf(false) }
     var vehiculoEditandoId by rememberSaveable { mutableStateOf<Int?>(null) }
     var vehiculoPorEliminar by remember { mutableStateOf<Vehiculo?>(null) }
+
+    LaunchedEffect(vehiculoGuardado) {
+        if (vehiculoGuardado) {
+            mostrarFormularioVehiculo = false
+            vehiculoEditandoId = null
+            onAtenderGuardado()
+        }
+    }
 
     val vehiculoEditar = remember(vehiculos, vehiculoEditandoId) {
         vehiculos.firstOrNull { it.id == vehiculoEditandoId }
@@ -103,12 +114,7 @@ fun PantallaConfiguracion(
                 mostrarFormularioVehiculo = false
                 vehiculoEditandoId = null
             },
-            onGuardar = { vehiculo ->
-                onGuardarVehiculo(vehiculo) {
-                    mostrarFormularioVehiculo = false
-                    vehiculoEditandoId = null
-                }
-            }
+            onGuardar = onGuardarVehiculo
         )
     }
 
@@ -454,14 +460,14 @@ private fun DialogoFormularioVehiculo(
     onCancelar: () -> Unit,
     onGuardar: (Vehiculo) -> Unit
 ) {
-    var nombre by remember(vehiculoInicial?.id) { mutableStateOf(vehiculoInicial?.nombre ?: "") }
-    var tipo by remember(vehiculoInicial?.id) {
+    var nombre by rememberSaveable(vehiculoInicial?.id) { mutableStateOf(vehiculoInicial?.nombre ?: "") }
+    var tipo by rememberSaveable(vehiculoInicial?.id) {
         mutableStateOf(vehiculoInicial?.tipo ?: tiposVehiculoDisponibles.first())
     }
-    var rendimiento by remember(vehiculoInicial?.id) {
+    var rendimiento by rememberSaveable(vehiculoInicial?.id) {
         mutableStateOf(vehiculoInicial?.rendimientoKmPorLitro?.toString() ?: "")
     }
-    var marcarActivo by remember(vehiculoInicial?.id) {
+    var marcarActivo by rememberSaveable(vehiculoInicial?.id) {
         mutableStateOf(vehiculoInicial?.activo ?: true)
     }
     var error by remember { mutableStateOf("") }

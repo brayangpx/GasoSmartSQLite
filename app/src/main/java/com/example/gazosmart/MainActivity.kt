@@ -1,14 +1,14 @@
 package com.example.gazosmart
 
 import android.os.Bundle
-import android.util.Log
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -27,12 +27,13 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +45,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.gazosmart.data.DatosGasolineras
 import com.example.gazosmart.data.GasoSmartDatabase
 import com.example.gazosmart.data.GasolineraRepository
@@ -60,7 +64,6 @@ import com.example.gazosmart.ui.screens.PantallaRegistro
 import com.example.gazosmart.ui.screens.PantallaSaturacion
 import com.example.gazosmart.ui.screens.PantallaServicio
 import com.example.gazosmart.ui.theme.GAZOSMARTTheme
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -70,13 +73,16 @@ class MainActivity : ComponentActivity() {
             contexto = applicationContext
         )
     }
+    private val viewModel by viewModels<GazoSmartViewModel> {
+        viewModelFactory { initializer { GazoSmartViewModel(repositorio) } }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             GAZOSMARTTheme {
-                PantallaPrincipal(repositorio)
+                PantallaPrincipal(viewModel)
             }
         }
     }
@@ -91,7 +97,7 @@ fun Greeting(name: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Modifier) {
+internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier = Modifier) {
     var pantalla by rememberSaveable { mutableStateOf("inicio") }
     var pantallaAnteriorDetalle by rememberSaveable { mutableStateOf("catalogo") }
     var gasolineraSeleccionadaId by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -102,17 +108,13 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val narrador = rememberNarradorVoz()
+    val snackbarHost = remember { SnackbarHostState() }
 
-    var datos by remember { mutableStateOf<DatosGasolineras?>(null) }
+    val estado by viewModel.estado.collectAsStateWithLifecycle()
+    val datos = estado.datos
     var ubicacionUsuario by remember { mutableStateOf<CoordenadaUsuario?>(null) }
-    var errorCarga by remember { mutableStateOf(false) }
-    var intentoCarga by remember { mutableStateOf(0) }
-    var guardando by remember { mutableStateOf(false) }
-    var actualizando by remember { mutableStateOf(false) }
-    var mensajeActualizacion by remember { mutableStateOf<String?>(null) }
-    var errorActualizacion by remember { mutableStateOf(false) }
 
-    val sacudidaEnSegundoPlano by ServicioSacudida.activo.collectAsState()
+    val sacudidaEnSegundoPlano by ServicioSacudida.activo.collectAsStateWithLifecycle()
     DetectorSacudidaActivo(habilitado = datos != null && !mostrarBusquedaRapida && !sacudidaEnSegundoPlano) {
         mostrarBusquedaRapida = true
     }
@@ -146,72 +148,49 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
         }
     }
 
-    LaunchedEffect(repositorio, intentoCarga) {
-        errorCarga = false
-        try {
-            repositorio.completarMunicipiosGuardados()
-            repositorio.observarDatos().collect { datos = it }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e("GazoSmart", "Error al leer la base de datos", e)
-            errorCarga = true
-        }
+    fun mostrarResultadoGuardado(resultado: ResultadoGuardado) {
+        viewModel.atenderResultado(resultado)
+        scope.launch { snackbarHost.showSnackbar(resultado.mensaje) }
     }
 
-    fun guardar(
-        mensaje: String?,
-        operacion: suspend () -> Unit,
-        alGuardar: () -> Unit = {}
-    ) {
-        if (guardando) return
-        val pantallaOrigen = pantalla
-        guardando = true
-        scope.launch {
-            try {
-                operacion()
-                if (pantalla == pantallaOrigen) alGuardar()
-                if (!mensaje.isNullOrBlank()) {
-                    Toast.makeText(context, mensaje, Toast.LENGTH_SHORT).show()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: IllegalArgumentException) {
-                Toast.makeText(context, e.message ?: "Verifica los datos", Toast.LENGTH_LONG).show()
-            } catch (e: Exception) {
-                Log.e("GazoSmart", "Error al guardar los datos", e)
-                Toast.makeText(context, "No se pudo guardar el cambio", Toast.LENGTH_LONG).show()
-            } finally {
-                guardando = false
-            }
-        }
+    val resultadoGuardado = estado.resultadoGuardado
+    val accionFormulario = when (pantalla) {
+        "configuracion" -> AccionGuardada.VEHICULO_GUARDADO
+        "servicio" -> AccionGuardada.EVALUACION_REGISTRADA
+        "saturacion" -> AccionGuardada.REPORTE_REGISTRADO
+        else -> null
+    }
+    val guardadoEnFormulario = accionFormulario != null && resultadoGuardado?.accion == accionFormulario
+
+    fun atenderGuardadoEnFormulario() {
+        resultadoGuardado?.let(::mostrarResultadoGuardado)
     }
 
-    fun actualizarPrecios() {
-        if (actualizando) return
-        actualizando = true
-        mensajeActualizacion = null
-        errorActualizacion = false
-        scope.launch {
-            try {
-                val resultado = repositorio.actualizarPrecios()
-                val porConfirmar = resultado.estacionesConPreciosPorConfirmar
-                mensajeActualizacion = "${resultado.estaciones} estaciones actualizadas" +
-                    if (porConfirmar > 0) " · $porConfirmar con precios por confirmar" else ""
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w("GazoSmart", "Error al actualizar precios de la CNE", e)
-                errorActualizacion = true
-                mensajeActualizacion = if (datos?.gasolineras?.isNotEmpty() == true) {
-                    "No se pudo consultar la CNE. Puedes seguir viendo los datos guardados sin conexión."
-                } else {
-                    "No se pudo consultar la CNE. Revisa la conexión e inténtalo de nuevo."
+    LaunchedEffect(resultadoGuardado, pantalla, guardadoEnFormulario, estado.errorCarga) {
+        val resultado = resultadoGuardado ?: return@LaunchedEffect
+        if (guardadoEnFormulario && datos != null && !estado.errorCarga) return@LaunchedEffect
+
+        when (resultado.accion) {
+            AccionGuardada.GASOLINERA_REGISTRADA -> {
+                if (pantalla == "registrar") {
+                    estadoCatalogo.removeState("catalogo")
+                    pantalla = "catalogo"
                 }
-            } finally {
-                actualizando = false
             }
+            AccionGuardada.GASOLINERA_EDITADA -> {
+                if (pantalla == "editar" && gasolineraSeleccionadaId == resultado.gasolineraId) {
+                    pantalla = "detalle"
+                }
+            }
+            AccionGuardada.GASOLINERA_ELIMINADA -> {
+                if (pantalla == "detalle" && gasolineraSeleccionadaId == resultado.gasolineraId) {
+                    gasolineraSeleccionadaId = null
+                    pantalla = pantallaAnteriorDetalle
+                }
+            }
+            else -> Unit
         }
+        mostrarResultadoGuardado(resultado)
     }
 
     fun platicarEstacionAlConductor(actuales: DatosGasolineras, gasolinera: Gasolinera) {
@@ -320,6 +299,7 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
     ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
+            snackbarHost = { SnackbarHost(snackbarHost, Modifier.imePadding()) },
             topBar = {
                 BarraGazoSmart(
                     titulo = titulo,
@@ -338,11 +318,11 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
             }
         ) { innerPadding ->
             val actuales = datos
-            if (errorCarga || actuales == null) {
+            if (estado.errorCarga || actuales == null) {
                 Column(modifier.fillMaxSize().padding(innerPadding).padding(16.dp)) {
-                    if (errorCarga) {
+                    if (estado.errorCarga) {
                         Text("No se pudo abrir la base de datos")
-                        Button(onClick = { intentoCarga++ }) { Text("Reintentar") }
+                        Button(onClick = viewModel::cargarDatos) { Text("Reintentar") }
                     } else {
                         CircularProgressIndicator()
                     }
@@ -389,23 +369,13 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
                     "configuracion" -> PantallaConfiguracion(
                         preferencias = preferencias,
                         vehiculos = actuales.vehiculos,
-                        guardando = guardando,
-                        onGuardarPreferencias = { nuevas ->
-                            guardar(null, { repositorio.guardarPreferencias(nuevas) })
-                        },
-                        onGuardarVehiculo = { vehiculo, alTerminar ->
-                            val msg = if (vehiculo.id == 0) "Vehículo registrado" else "Vehículo actualizado"
-                            guardar(msg, { repositorio.guardarVehiculo(vehiculo) }, alTerminar)
-                        },
-                        onActivarVehiculo = { vehiculo ->
-                            guardar(
-                                "${vehiculo.nombre} ahora es tu vehículo activo",
-                                { repositorio.activarVehiculo(vehiculo.id) }
-                            )
-                        },
-                        onEliminarVehiculo = { vehiculo ->
-                            guardar("Vehículo eliminado", { repositorio.eliminarVehiculo(vehiculo.id) })
-                        },
+                        guardando = estado.guardando,
+                        vehiculoGuardado = guardadoEnFormulario,
+                        onAtenderGuardado = ::atenderGuardadoEnFormulario,
+                        onGuardarPreferencias = viewModel::guardarPreferencias,
+                        onGuardarVehiculo = viewModel::guardarVehiculo,
+                        onActivarVehiculo = viewModel::activarVehiculo,
+                        onEliminarVehiculo = viewModel::eliminarVehiculo,
                         onProbarVoz = {
                             val textoVehiculo = vehiculoActivo?.let {
                                 "Tu vehículo activo es ${it.nombre}, con rendimiento de ${it.rendimientoKmPorLitro} kilómetros por litro."
@@ -422,14 +392,14 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
                             listaGasolineras = gasolineras,
                             listaReportes = actuales.reportes,
                             listaEvaluaciones = actuales.evaluaciones,
-                            actualizando = actualizando,
-                            mensajeActualizacion = mensajeActualizacion,
-                            errorActualizacion = errorActualizacion,
+                            actualizando = estado.actualizandoPrecios,
+                            mensajeActualizacion = estado.mensajeActualizacion,
+                            errorActualizacion = estado.errorActualizacion,
                             combustibleHabitual = preferencias.combustibleHabitual,
                             ubicacionUsuario = ubicacionUsuario,
                             estacionHablandoId = if (narrador.hablando) narrador.estacionHablandoId else null,
                             onPlaticar = { platicarEstacionAlConductor(actuales, it) },
-                            onActualizar = { actualizarPrecios() },
+                            onActualizar = viewModel::actualizarPrecios,
                             onRegistrar = { pantalla = "registrar" },
                             onVerDetalle = { abrirDetalleDesde("catalogo", it) }
                         )
@@ -444,7 +414,7 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
                         } else if (pantalla == "detalle") {
                             PantallaDetalle(
                                 gasolinera = seleccionada,
-                                guardando = guardando,
+                                guardando = estado.guardando,
                                 combustibleHabitual = preferencias.combustibleHabitual,
                                 vehiculoActivo = vehiculoActivo,
                                 ubicacionUsuario = ubicacionUsuario,
@@ -456,40 +426,25 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
                                     }
                                 },
                                 onCalcular = { pantalla = "calcular-estacion" },
-                                onEliminar = {
-                                    guardar(
-                                        "Gasolinera eliminada",
-                                        { repositorio.eliminarGasolinera(seleccionada.id) }
-                                    ) {
-                                        gasolineraSeleccionadaId = null
-                                        pantalla = pantallaAnteriorDetalle
-                                    }
-                                }
+                                onEliminar = { viewModel.eliminarGasolinera(seleccionada.id) }
                             )
                         } else {
                             PantallaRegistro(
-                                guardando = guardando,
+                                guardando = estado.guardando,
                                 gasolineraEditar = seleccionada,
                                 ubicacionActual = ubicacionUsuario,
-                                onUbicacionObtenida = { ubicacionUsuario = it }
-                            ) { editada ->
-                                guardar("Gasolinera modificada", { repositorio.guardarGasolinera(editada) }) {
-                                    pantalla = "detalle"
-                                }
-                            }
+                                onUbicacionObtenida = { ubicacionUsuario = it },
+                                onGuardar = viewModel::guardarGasolinera
+                            )
                         }
                     }
 
                     "registrar" -> PantallaRegistro(
-                        guardando = guardando,
+                        guardando = estado.guardando,
                         ubicacionActual = ubicacionUsuario,
-                        onUbicacionObtenida = { ubicacionUsuario = it }
-                    ) { nueva ->
-                        guardar("Gasolinera manual registrada", { repositorio.guardarGasolinera(nueva) }) {
-                            estadoCatalogo.removeState("catalogo")
-                            pantalla = "catalogo"
-                        }
-                    }
+                        onUbicacionObtenida = { ubicacionUsuario = it },
+                        onGuardar = viewModel::guardarGasolinera
+                    )
 
                     "comparador" -> PantallaComparador(
                         listaGasolineras = gasolineras,
@@ -500,18 +455,20 @@ fun PantallaPrincipal(repositorio: GasolineraRepository, modifier: Modifier = Mo
                     "servicio" -> PantallaServicio(
                         listaGasolineras = gasolineras,
                         listaEvaluaciones = actuales.evaluaciones,
-                        guardando = guardando
-                    ) { evaluacion, alGuardar ->
-                        guardar("Evaluación registrada", { repositorio.guardarEvaluacion(evaluacion) }, alGuardar)
-                    }
+                        guardando = estado.guardando,
+                        evaluacionGuardada = guardadoEnFormulario,
+                        onAtenderGuardado = ::atenderGuardadoEnFormulario,
+                        onGuardar = viewModel::guardarEvaluacion
+                    )
 
                     "saturacion" -> PantallaSaturacion(
                         listaGasolineras = gasolineras,
                         listaReportes = actuales.reportes,
-                        guardando = guardando
-                    ) { reporte, alGuardar ->
-                        guardar("Reporte registrado", { repositorio.guardarReporte(reporte) }, alGuardar)
-                    }
+                        guardando = estado.guardando,
+                        reporteGuardado = guardadoEnFormulario,
+                        onAtenderGuardado = ::atenderGuardadoEnFormulario,
+                        onGuardar = viewModel::guardarReporte
+                    )
 
                     "calculadora" -> PantallaCalculadora(
                         listaGasolineras = gasolineras,

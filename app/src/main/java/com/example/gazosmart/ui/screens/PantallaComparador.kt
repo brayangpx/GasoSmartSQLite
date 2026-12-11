@@ -23,12 +23,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.gazosmart.estadisticasPrecios
 import com.example.gazosmart.model.Gasolinera
 import com.example.gazosmart.precioCombustible
 import com.example.gazosmart.semaforoPrecio
+import com.example.gazosmart.ui.theme.PrecioBajoClaro
+import com.example.gazosmart.ui.theme.PrecioBajoOscuro
+import com.example.gazosmart.ui.theme.PrecioCercaDelPromedioClaro
+import com.example.gazosmart.ui.theme.PrecioCercaDelPromedioOscuro
 
 @Composable
 fun PantallaComparador(
@@ -97,9 +100,9 @@ fun PantallaComparador(
                 }
                 val clasificacion = semaforoPrecio(precio, estadisticas.promedio)
                 val color = when (clasificacion) {
-                    "Por debajo del promedio" -> if (oscuro) Color(0xFF9AD7A0) else Color(0xFF24612B)
+                    "Por debajo del promedio" -> if (oscuro) PrecioBajoOscuro else PrecioBajoClaro
                     "Por encima del promedio" -> MaterialTheme.colorScheme.error
-                    else -> if (oscuro) Color(0xFFE7C86B) else Color(0xFF755900)
+                    else -> if (oscuro) PrecioCercaDelPromedioOscuro else PrecioCercaDelPromedioClaro
                 }
                 OutlinedCard(
                     onClick = { onVerDetalle(gasolinera) },

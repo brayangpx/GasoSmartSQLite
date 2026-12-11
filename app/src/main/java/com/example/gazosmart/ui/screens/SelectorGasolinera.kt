@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -29,12 +30,12 @@ internal fun SelectorGasolinera(
     seleccionada: Gasolinera?,
     onSeleccionar: (Gasolinera) -> Unit
 ) {
-    var abierto by remember { mutableStateOf(false) }
+    var abierto by rememberSaveable { mutableStateOf(false) }
     OutlinedButton(onClick = { abierto = true }, modifier = Modifier.fillMaxWidth()) {
         Text(seleccionada?.nombre ?: "Seleccionar gasolinera")
     }
     if (abierto) {
-        var busqueda by remember { mutableStateOf("") }
+        var busqueda by rememberSaveable { mutableStateOf("") }
         val resultados = remember(gasolineras, busqueda) {
             gasolineras.filter { coincideBusqueda(it, busqueda.trim()) }
         }

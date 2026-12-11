@@ -1,5 +1,6 @@
 package com.example.gazosmart.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -205,7 +206,7 @@ fun PantallaCatalogo(
                         Text("+ Manual")
                     }
                 }
-                if (filtrosActivos.isNotEmpty()) {
+                AnimatedVisibility(visible = filtrosActivos.isNotEmpty()) {
                     Text(filtrosActivos.joinToString(" · "), style = MaterialTheme.typography.labelMedium)
                 }
                 if (ultimaConsulta != null) {

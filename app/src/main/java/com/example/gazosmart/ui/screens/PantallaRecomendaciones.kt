@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -79,7 +80,7 @@ fun PantallaRecomendaciones(
         mutableStateOf(vehiculoActivo?.rendimientoKmPorLitro?.toString() ?: "")
     }
     var mostrarResultado by rememberSaveable { mutableStateOf(true) }
-    var buscandoGps by rememberSaveable { mutableStateOf(false) }
+    var buscandoGps by remember { mutableStateOf(false) }
 
     val enfoque = LocalFocusManager.current
     val compararDesvios = criterio == "Menor costo total"
@@ -102,9 +103,11 @@ fun PantallaRecomendaciones(
         if (buscandoGps) return
         buscandoGps = true
         scope.launch {
-            val coord = obtenerUbicacionActual(contexto)
-            buscandoGps = false
-            if (coord != null) onUbicacionActualizada(coord)
+            try {
+                obtenerUbicacionActual(contexto)?.let(onUbicacionActualizada)
+            } finally {
+                buscandoGps = false
+            }
         }
     }
 

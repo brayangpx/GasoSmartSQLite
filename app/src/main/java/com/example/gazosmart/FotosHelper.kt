@@ -7,8 +7,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 
 private const val CARPETA_FOTOS = "fotos_gasolineras"
@@ -26,16 +28,26 @@ fun crearArchivoFotoCamara(contexto: Context): Pair<String, Uri> {
 
 suspend fun copiarFotoAlmacenamientoInterno(contexto: Context, uriOrigen: Uri): String? =
     withContext(Dispatchers.IO) {
-        runCatching {
-            val directorio = File(contexto.filesDir, CARPETA_FOTOS).apply { mkdirs() }
-            val destino = File(directorio, "estacion_${UUID.randomUUID()}.jpg")
+        val directorio = File(contexto.filesDir, CARPETA_FOTOS)
+        val destino = File(directorio, "estacion_${UUID.randomUUID()}.jpg")
+        var copiaCompleta = false
+        try {
+            directorio.mkdirs()
             contexto.contentResolver.openInputStream(uriOrigen)?.use { entrada ->
                 destino.outputStream().use { salida ->
                     entrada.copyTo(salida)
                 }
-            } ?: return@runCatching null
-            if (destino.exists() && destino.length() > 0L) destino.absolutePath else null
-        }.getOrNull()
+            } ?: return@withContext null
+            ensureActive()
+            copiaCompleta = destino.length() > 0L
+            if (copiaCompleta) destino.absolutePath else null
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        } finally {
+            if (!copiaCompleta) destino.delete()
+        }
     }
 
 suspend fun cargarFotoEstacion(ruta: String?, maxDimensionPx: Int = 1024): ImageBitmap? =

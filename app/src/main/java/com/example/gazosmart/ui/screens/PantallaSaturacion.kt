@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -22,12 +23,22 @@ fun PantallaSaturacion(
     listaGasolineras: List<Gasolinera>,
     listaReportes: List<ReporteSaturacion>,
     guardando: Boolean,
-    onGuardar: (ReporteSaturacion, () -> Unit) -> Unit
+    reporteGuardado: Boolean,
+    onAtenderGuardado: () -> Unit,
+    onGuardar: (ReporteSaturacion) -> Unit
 ) {
-    var gasolineraID by remember { mutableStateOf<Int?>(null) }
-    var vehiculos by remember { mutableStateOf("") }
-    var minutos by remember { mutableStateOf("") }
+    var gasolineraID by rememberSaveable { mutableStateOf<Int?>(null) }
+    var vehiculos by rememberSaveable { mutableStateOf("") }
+    var minutos by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
+    LaunchedEffect(reporteGuardado) {
+        if (reporteGuardado) {
+            error = ""
+            vehiculos = ""
+            minutos = ""
+            onAtenderGuardado()
+        }
+    }
     val seleccionada = listaGasolineras.firstOrNull { it.id == gasolineraID }
     val reportes = remember(listaReportes) { ultimosReportes(listaReportes) }
 
@@ -80,7 +91,7 @@ fun PantallaSaturacion(
             )
 
             if (error.isNotEmpty()) {
-                Text(error)
+                Text(error, color = MaterialTheme.colorScheme.error)
             }
 
             Button(
@@ -113,11 +124,7 @@ fun PantallaSaturacion(
                             fechaHora = fechaHora
                         )
 
-                        onGuardar(reporte) {
-                            error = ""
-                            vehiculos = ""
-                            minutos = ""
-                        }
+                        onGuardar(reporte)
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
