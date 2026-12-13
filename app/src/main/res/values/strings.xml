@@ -1,3 +1,15 @@
 <resources>
     <string name="app_name">GAZOSMART</string>
+    <string name="cronometro_maps">Cronómetro de visita</string>
+    <string name="cerrar_cronometro_maps">Cerrar cronómetro flotante</string>
+    <string name="minimizar_cronometro_maps">Minimizar cronómetro</string>
+    <string name="signo_minimizar_cronometro_maps" translatable="false">−</string>
+    <string name="mostrar_cronometro_maps">Ver cronómetro</string>
+    <string name="llegue_cronometro_maps">Llegué</string>
+    <string name="sali_cronometro_maps">Salí</string>
+    <string name="otra_visita_cronometro_maps">Otra visita en curso</string>
+    <string name="buscando_llegada_maps">Detectando llegada</string>
+    <string name="buscando_salida_maps">Midiendo visita</string>
+    <string name="esperando_gps_maps">Esperando señal GPS</string>
+    <string name="registro_manual_maps">Registro manual</string>
 </resources>
