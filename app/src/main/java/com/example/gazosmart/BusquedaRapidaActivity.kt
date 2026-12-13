@@ -69,7 +69,6 @@ class BusquedaRapidaActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Se conserva la voz mientras Google Maps está abierto.
         if (rutaIniciada) finish()
     }
 
@@ -113,14 +112,18 @@ class BusquedaRapidaActivity : ComponentActivity() {
                         DialogoBusquedaRapida(
                             gasolineras = actuales.gasolineras,
                             preferencias = actuales.preferencias,
+                            combustible = actuales.combustibleActual,
                             vehiculoActivo = actuales.vehiculoActivo,
+                            destinoActivo = actuales.destinoActivo,
                             ubicacionActual = ubicacion,
                             narrador = narrador,
                             onUbicacionObtenida = { ubicacion = it },
                             onCerrar = ::finish,
                             enVentanaPropia = true,
                             onPrepararSeleccion = ::desbloquearSiHaceFalta,
-                            onRutaAbierta = { rutaIniciada = true }
+                            onRutaAbierta = { rutaIniciada = true },
+                            onAbrirCatalogo = { abrirGazoSmart("catalogo") },
+                            onConfigurarVehiculo = { abrirGazoSmart("configurar-vehiculo") }
                         )
                     }
                     errorCarga -> Column(
@@ -135,6 +138,17 @@ class BusquedaRapidaActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun abrirGazoSmart(pantalla: String) {
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+                .putExtra(MainActivity.ACCESO_RAPIDO, pantalla)
+        )
+        finish()
     }
 
     private suspend fun desbloquearSiHaceFalta(): Boolean {
@@ -164,7 +178,7 @@ class BusquedaRapidaActivity : ComponentActivity() {
     private suspend fun desbloquearLegacy(candado: KeyguardManager): Boolean {
         if (candado.isKeyguardSecure) {
             val confirmar = candado.createConfirmDeviceCredentialIntent(
-                "Desbloquea el teléfono", "Confirma tu identidad para iniciar la ruta en Google Maps."
+                "Desbloquea el teléfono", "Confirma tu identidad para iniciar la ruta."
             ) ?: return false
             val espera = CompletableDeferred<Boolean>()
             confirmacionLegacy = espera

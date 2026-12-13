@@ -2,6 +2,7 @@ package com.example.gazosmart.data
 
 import android.content.Context
 import androidx.room.withTransaction
+import com.example.gazosmart.model.DestinoViaje
 import com.example.gazosmart.model.EvaluacionServicio
 import com.example.gazosmart.model.Gasolinera
 import com.example.gazosmart.model.PreferenciasUsuario
@@ -11,6 +12,7 @@ import com.example.gazosmart.model.Vehiculo
 import com.example.gazosmart.model.VisitaGasolinera
 import com.example.gazosmart.normalizarBusqueda
 import com.example.gazosmart.validarEvaluacion
+import com.example.gazosmart.validarCoordenadas
 import com.example.gazosmart.validarGasolinera
 import com.example.gazosmart.validarPreferencias
 import com.example.gazosmart.validarReporte
@@ -28,13 +30,20 @@ data class DatosGasolineras(
     val usuarioActivo: Usuario,
     val vehiculos: List<Vehiculo>,
     val preferencias: PreferenciasUsuario,
-    val visitas: List<VisitaGasolinera>
+    val visitas: List<VisitaGasolinera>,
+    val destinos: List<DestinoViaje>
 ) {
     val vehiculoActivo: Vehiculo?
         get() = vehiculos.firstOrNull { it.activo }
 
+    val combustibleActual: String
+        get() = vehiculoActivo?.combustible ?: preferencias.combustibleHabitual
+
     val visitaActiva: VisitaGasolinera?
         get() = visitas.firstOrNull { it.salidaEn == null }
+
+    val destinoActivo: DestinoViaje?
+        get() = destinos.firstOrNull { it.activo }
 }
 
 data class ResultadoActualizacion(val estaciones: Int, val estacionesConPreciosPorConfirmar: Int)
@@ -57,6 +66,7 @@ class GasolineraRepository internal constructor(
     private val preferencias = db.preferencias()
     private val usuarios = db.usuarios()
     private val visitas = db.visitas()
+    private val destinos = db.destinos()
 
     fun observarDatos(): Flow<DatosGasolineras> =
         db.invalidationTracker.createFlow(
@@ -66,7 +76,8 @@ class GasolineraRepository internal constructor(
             "vehiculos",
             "preferencias_usuario",
             "usuarios",
-            "visitas_gasolinera"
+            "visitas_gasolinera",
+            "destinos_viaje"
         ).map {
             db.withTransaction {
                 val usuario = obtenerUsuarioActivo()
@@ -78,7 +89,8 @@ class GasolineraRepository internal constructor(
                     usuarioActivo = usuario,
                     vehiculos = vehiculos.listar(usuario.id),
                     preferencias = preferencias.obtener(usuario.id) ?: PreferenciasUsuario(usuarioID = usuario.id),
-                    visitas = visitas.listar(usuario.id)
+                    visitas = visitas.listar(usuario.id),
+                    destinos = destinos.listar(usuario.id)
                 )
             }
         }
@@ -127,7 +139,7 @@ class GasolineraRepository internal constructor(
     }
 
     suspend fun guardarVehiculo(vehiculo: Vehiculo) {
-        require(validarVehiculo(vehiculo)) { "Verifica el nombre, tipo y rendimiento en km/L" }
+        require(validarVehiculo(vehiculo)) { "Verifica los datos del vehículo" }
         db.withTransaction {
             val usuarioID = exigirUsuarioActivo(vehiculo.usuarioID)
             val actuales = vehiculos.listar(usuarioID)
@@ -172,6 +184,46 @@ class GasolineraRepository internal constructor(
         }
     }
 
+    suspend fun guardarDestino(destino: DestinoViaje) {
+        require(destino.nombre.isNotBlank() && destino.direccion.isNotBlank() &&
+            validarCoordenadas(destino.latitud, destino.longitud)) { "Selecciona una dirección válida" }
+        db.withTransaction {
+            val usuarioID = exigirUsuarioActivo(destino.usuarioID)
+            if (destino.id == 0) {
+                if (destino.activo) limpiarDestinoActivo(usuarioID)
+                require(destino.favorito || destino.activo)
+                destinos.insertar(destino)
+            } else {
+                val anterior = requireNotNull(destinos.buscar(destino.id, usuarioID)?.takeIf { it.favorito }) {
+                    "El destino guardado ya no está disponible"
+                }
+                destinos.actualizar(destino.copy(activo = anterior.activo, favorito = true))
+            }
+        }
+    }
+
+    suspend fun elegirDestino(usuarioID: Int, destinoID: Int? = null) {
+        db.withTransaction {
+            exigirUsuarioActivo(usuarioID)
+            limpiarDestinoActivo(usuarioID)
+            if (destinoID != null) {
+                require(destinos.activarFavorito(destinoID, usuarioID) == 1) { "El destino ya no está disponible" }
+            }
+        }
+    }
+
+    suspend fun eliminarDestino(destino: DestinoViaje) {
+        db.withTransaction {
+            exigirUsuarioActivo(destino.usuarioID)
+            require(destinos.eliminarFavorito(destino.id, destino.usuarioID) == 1) { "El destino ya no está disponible" }
+        }
+    }
+
+    private suspend fun limpiarDestinoActivo(usuarioID: Int) {
+        destinos.eliminarTemporales(usuarioID)
+        destinos.desactivar(usuarioID)
+    }
+
     suspend fun guardarPreferencias(nuevas: PreferenciasUsuario) {
         require(validarPreferencias(nuevas)) { "Verifica las preferencias seleccionadas" }
         db.withTransaction {
@@ -205,6 +257,12 @@ class GasolineraRepository internal constructor(
         }
     }
 
+    fun observarVisitaActiva(usuarioID: Int): Flow<VisitaGasolinera?> = visitas.observarActiva(usuarioID)
+
+    fun observarUsuarioActivo(): Flow<Int?> = usuarios.observarActivo()
+
+    suspend fun buscarGasolinera(id: Int): Gasolinera? = gasolineras.buscar(id)
+
     suspend fun iniciarVisita(usuarioID: Int, gasolineraID: Int, llegadaEn: Long = System.currentTimeMillis()) {
         db.withTransaction {
             exigirUsuarioActivo(usuarioID)
@@ -221,7 +279,6 @@ class GasolineraRepository internal constructor(
         }
     }
 
-    // Se llama dentro de una transacción para crear un solo perfil en una instalación nueva.
     private suspend fun obtenerUsuarioActivo(): Usuario {
         usuarios.buscarActivo()?.let { return it }
         val perfil = Usuario(alias = "Mi perfil", activo = true)

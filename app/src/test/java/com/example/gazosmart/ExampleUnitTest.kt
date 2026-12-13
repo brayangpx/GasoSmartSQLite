@@ -6,6 +6,7 @@ import com.example.gazosmart.model.Vehiculo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -41,7 +42,6 @@ class ExampleUnitTest {
 
         val lista = listOf(muyCercaMasCara, cercanaBarata, lejanaAunMasBarata)
 
-        // Por menor precio dentro de un radio de 10 km elige la barata cercana, ignorando la de otra ciudad
         val porPrecio = seleccionarEstacionPorPrioridad(
             lista = lista,
             latUsuario = latOrigen,
@@ -54,7 +54,6 @@ class ExampleUnitTest {
         assertEquals(2, porPrecio!!.gasolinera.id)
         assertTrue(porPrecio.dentroDeZonaCercana)
 
-        // Por menor distancia elige la más próxima al conductor
         val porDistancia = seleccionarEstacionPorPrioridad(
             lista = lista,
             latUsuario = latOrigen,
@@ -65,6 +64,27 @@ class ExampleUnitTest {
         )
         assertNotNull(porDistancia)
         assertEquals(1, porDistancia!!.gasolinera.id)
+    }
+
+    @Test
+    fun lasRecomendacionesConUbicacionSoloAmplianElRadioSiSeSolicita() {
+        val estacion = Gasolinera(
+            id = 1,
+            nombre = "Estación a 15 km",
+            latitud = 20.81,
+            longitud = -103.344,
+            precioRegular = 22.80,
+            distanciaDesvioIdaKm = 1.0
+        )
+        val lista = listOf(estacion)
+        for (criterio in listOf("Menor precio", "Menor distancia")) {
+            assertNull(seleccionarEstacionPorPrioridad(lista, 20.6736, -103.344, "Regular", criterio, 10.0))
+            assertNull(obtenerRecomendacion(
+                lista, emptyList(), emptyList(), criterio, "Regular", 0.0, 0.0, 20.6736, -103.344, 10.0
+            ))
+            val ampliada = seleccionarEstacionPorPrioridad(lista, 20.6736, -103.344, "Regular", criterio, 25.0)
+            assertEquals(estacion, ampliada?.gasolinera)
+        }
     }
 
     @Test

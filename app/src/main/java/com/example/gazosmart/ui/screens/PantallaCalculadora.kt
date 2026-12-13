@@ -30,22 +30,32 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.gazosmart.CoordenadaUsuario
+import com.example.gazosmart.ResumenVisitasEstacion
+import com.example.gazosmart.combustiblesDisponibles
 import com.example.gazosmart.compararCostos
 import com.example.gazosmart.costoCarga
-import com.example.gazosmart.distanciaEstacionKm
-import com.example.gazosmart.estimarTraslado
+import com.example.gazosmart.model.DestinoViaje
 import com.example.gazosmart.model.Gasolinera
+import com.example.gazosmart.model.PreferenciasUsuario
 import com.example.gazosmart.model.Vehiculo
 import com.example.gazosmart.precioCombustible
 
+private enum class ModoCalculadora(val titulo: String) {
+    CARGA("Solo carga"), CARRETERA("Costo por carretera"), DESVIO_MANUAL("Desvío manual")
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PantallaCalculadora(
+internal fun PantallaCalculadora(
     listaGasolineras: List<Gasolinera>,
     gasolineraInicial: Gasolinera? = null,
     combustibleHabitual: String = "Regular",
     vehiculoActivo: Vehiculo? = null,
-    ubicacionUsuario: CoordenadaUsuario? = null
+    ubicacionUsuario: CoordenadaUsuario? = null,
+    preferencias: PreferenciasUsuario = PreferenciasUsuario(),
+    destinoActivo: DestinoViaje? = null,
+    resumenesVisitas: Map<Int, ResumenVisitasEstacion> = emptyMap(),
+    onUbicacionActualizada: (CoordenadaUsuario) -> Unit = {}
 ) {
     var combustible by rememberSaveable(gasolineraInicial?.id, combustibleHabitual) {
         var inicial = combustibleHabitual
@@ -60,13 +70,17 @@ fun PantallaCalculadora(
         mutableStateOf(inicial)
     }
     var gasolineraID by rememberSaveable(gasolineraInicial?.id) { mutableStateOf(gasolineraInicial?.id) }
-    var litros by rememberSaveable { mutableStateOf("") }
+    var combustiblePorCarretera by rememberSaveable(combustibleHabitual) { mutableStateOf(combustibleHabitual) }
+    var litros by rememberSaveable(vehiculoActivo?.id, vehiculoActivo?.litrosHabituales) {
+        mutableStateOf(vehiculoActivo?.litrosHabituales?.toString().orEmpty())
+    }
     var rendimiento by rememberSaveable(vehiculoActivo?.id, vehiculoActivo?.rendimientoKmPorLitro) {
         mutableStateOf(vehiculoActivo?.rendimientoKmPorLitro?.toString() ?: "")
     }
     var mostrarCarga by rememberSaveable { mutableStateOf(false) }
     var mostrarComparacion by rememberSaveable { mutableStateOf(false) }
-    var compararDesvios by rememberSaveable { mutableStateOf(false) }
+    var modo by rememberSaveable { mutableStateOf(ModoCalculadora.CARGA) }
+    val compararDesvios = modo == ModoCalculadora.DESVIO_MANUAL
     val enfoque = LocalFocusManager.current
 
     val gasolinerasDisponibles = remember(listaGasolineras, combustible) {
@@ -97,17 +111,14 @@ fun PantallaCalculadora(
         combustible,
         litrosValidos,
         rendimientoValido,
-        mostrarComparacion,
-        ubicacionUsuario
+        mostrarComparacion
     ) {
         if (mostrarComparacion && litrosValidos != null && rendimientoValido != null) {
             compararCostos(
                 lista = listaGasolineras,
                 combustible = combustible,
                 litros = litrosValidos,
-                rendimiento = rendimientoValido,
-                latUsuario = ubicacionUsuario?.latitud,
-                lonUsuario = ubicacionUsuario?.longitud
+                rendimiento = rendimientoValido
             )
         } else {
             emptyList()
@@ -119,6 +130,34 @@ fun PantallaCalculadora(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        item(key = "modo") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (opcion in ModoCalculadora.entries) {
+                    FilterChip(
+                        selected = modo == opcion,
+                        onClick = { modo = opcion },
+                        label = { Text(opcion.titulo) }
+                    )
+                }
+            }
+        }
+        if (modo == ModoCalculadora.CARRETERA) {
+            item(key = "carretera") {
+                PanelCostoPorCarretera(
+                    gasolineras = listaGasolineras,
+                    preferencias = preferencias,
+                    combustible = combustiblePorCarretera,
+                    onCambiarCombustible = { combustiblePorCarretera = it },
+                    vehiculoActivo = vehiculoActivo,
+                    ubicacionUsuario = ubicacionUsuario,
+                    destinoActivo = destinoActivo,
+                    resumenesVisitas = resumenesVisitas,
+                    onUbicacionActualizada = onUbicacionActualizada,
+                    mostrarOtrasEstaciones = true
+                )
+            }
+            return@LazyColumn
+        }
         item(key = "formulario") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (vehiculoActivo != null) {
@@ -136,20 +175,8 @@ fun PantallaCalculadora(
                         }
                     }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = !compararDesvios,
-                        onClick = { compararDesvios = false },
-                        label = { Text("Una carga") }
-                    )
-                    FilterChip(
-                        selected = compararDesvios,
-                        onClick = { compararDesvios = true },
-                        label = { Text("Carga + traslado") }
-                    )
-                }
                 Text(
-                    if (compararDesvios) "Compara lo que pagarías por cargar y trasladarte (usando tu GPS o el desvío registrado)."
+                    if (compararDesvios) "Estima la carga y el gasto de ida y vuelta con el desvío registrado en cada gasolinera."
                     else "Calcula cuánto pagarías por cargar en una estación.",
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -220,7 +247,7 @@ fun PantallaCalculadora(
                             if (compararDesvios) mostrarComparacion = true else mostrarCarga = true
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (compararDesvios) "Comparar costo total" else "Calcular costo de carga") }
+                    ) { Text(if (compararDesvios) "Comparar desvíos manuales" else "Calcular costo de carga") }
                     if (!compararDesvios && mostrarCarga && precioSeleccionado == null) {
                         Text("Selecciona una gasolinera.", color = MaterialTheme.colorScheme.error)
                     }
@@ -230,16 +257,6 @@ fun PantallaCalculadora(
 
         if (!compararDesvios && mostrarCarga && seleccionada != null && precioSeleccionado != null && litrosValidos != null) {
             item(key = "resultado-carga") {
-                val distKm = distanciaEstacionKm(
-                    seleccionada,
-                    ubicacionUsuario?.latitud,
-                    ubicacionUsuario?.longitud
-                ) ?: seleccionada.distanciaDesvioIdaKm
-                val traslado = estimarTraslado(
-                    distanciaIdaKm = distKm,
-                    rendimientoKmPorLitro = rendimientoValido ?: vehiculoActivo?.rendimientoKmPorLitro,
-                    precioPorLitro = precioSeleccionado
-                )
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Carga estimada", style = MaterialTheme.typography.labelLarge)
@@ -251,15 +268,6 @@ fun PantallaCalculadora(
                             "$litrosValidos L × ${importeMxn(precioSeleccionado)} MXN/L",
                             style = MaterialTheme.typography.bodySmall
                         )
-                        if (traslado?.costoEstimadoMxn != null) {
-                            Text(
-                                "Traslado de ida (${String.format("%.1f", traslado.distanciaKm)} km): " +
-                                    "${String.format("%.2f", traslado.litrosEstimados)} L · " +
-                                    "${importeMxn(traslado.costoEstimadoMxn)} MXN",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
                     }
                 }
             }
@@ -269,7 +277,8 @@ fun PantallaCalculadora(
             if (mostrarComparacion && litrosValidos != null && rendimientoValido != null) {
                 item(key = "orden") {
                     Text(
-                        if (resultados.isEmpty()) "Activa el GPS o registra coordenadas/desvío en las estaciones para compararlas."
+                        if (resultados.isEmpty()) "Registra el desvío de ida en las gasolineras manuales para compararlas."
+                        else if (resultados.size == 1) "Una estación con desvío registrado"
                         else "De menor a mayor costo total estimado (${resultados.size} estaciones)",
                         style = MaterialTheme.typography.titleMedium
                     )
@@ -295,7 +304,7 @@ fun PantallaCalculadora(
             }
             item(key = "supuestos") {
                 Text(
-                    "La estimación usa el precio de la estación y el rendimiento de tu vehículo. Excluye peajes y tráfico.",
+                    "La estimación usa el precio de la estación y el rendimiento indicado. Excluye peajes, desgaste y valor del tiempo.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -25,9 +25,10 @@ fun PantallaSaturacion(
     guardando: Boolean,
     reporteGuardado: Boolean,
     onAtenderGuardado: () -> Unit,
-    onGuardar: (ReporteSaturacion) -> Unit
+    onGuardar: (ReporteSaturacion) -> Unit,
+    gasolineraInicialId: Int? = null
 ) {
-    var gasolineraID by rememberSaveable { mutableStateOf<Int?>(null) }
+    var gasolineraID by rememberSaveable(gasolineraInicialId) { mutableStateOf(gasolineraInicialId) }
     var vehiculos by rememberSaveable { mutableStateOf("") }
     var minutos by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf("") }

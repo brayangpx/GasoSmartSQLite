@@ -1,11 +1,14 @@
 package com.example.gazosmart
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
@@ -19,7 +22,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,7 +60,9 @@ import com.example.gazosmart.ui.screens.PantallaCatalogo
 import com.example.gazosmart.ui.screens.PantallaComparador
 import com.example.gazosmart.ui.screens.PantallaConfiguracion
 import com.example.gazosmart.ui.screens.PantallaDetalle
+import com.example.gazosmart.ui.screens.PantallaDestinos
 import com.example.gazosmart.ui.screens.PantallaInicio
+import com.example.gazosmart.ui.screens.PantallaMisVisitas
 import com.example.gazosmart.ui.screens.PantallaRecomendaciones
 import com.example.gazosmart.ui.screens.PantallaRegistro
 import com.example.gazosmart.ui.screens.PantallaSaturacion
@@ -67,6 +71,7 @@ import com.example.gazosmart.ui.theme.GAZOSMARTTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private var accesoRapido by mutableStateOf<String?>(null)
     private val repositorio by lazy {
         GasolineraRepository(
             db = GasoSmartDatabase.obtener(applicationContext),
@@ -79,12 +84,28 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) accesoRapido = intent.getStringExtra(ACCESO_RAPIDO)
         enableEdgeToEdge()
         setContent {
             GAZOSMARTTheme {
-                PantallaPrincipal(viewModel)
+                PantallaPrincipal(viewModel, accesoRapido = accesoRapido, onAtenderAcceso = { accesoRapido = null })
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        accesoRapido = intent.getStringExtra(ACCESO_RAPIDO)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ServicioCronometroMaps.minimizarSiVisible(this)
+    }
+
+    companion object {
+        internal const val ACCESO_RAPIDO = "acceso_busqueda_rapida"
     }
 }
 
@@ -97,7 +118,12 @@ fun Greeting(name: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier = Modifier) {
+internal fun PantallaPrincipal(
+    viewModel: GazoSmartViewModel,
+    modifier: Modifier = Modifier,
+    accesoRapido: String? = null,
+    onAtenderAcceso: () -> Unit = {}
+) {
     var pantalla by rememberSaveable { mutableStateOf("inicio") }
     var pantallaAnteriorDetalle by rememberSaveable { mutableStateOf("catalogo") }
     var gasolineraSeleccionadaId by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -114,32 +140,53 @@ internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier
     val datos = estado.datos
     var ubicacionUsuario by remember { mutableStateOf<CoordenadaUsuario?>(null) }
 
+    LaunchedEffect(accesoRapido, datos != null) {
+        if (accesoRapido == null || datos == null) return@LaunchedEffect
+        onAtenderAcceso()
+        when (accesoRapido) {
+            "catalogo" -> {
+                pantalla = "catalogo"
+                if (datos.gasolineras.isEmpty()) viewModel.actualizarPrecios()
+            }
+            "configurar-vehiculo" -> pantalla = "configurar-vehiculo"
+        }
+        mostrarBusquedaRapida = false
+        if (drawerState.isOpen) drawerState.close()
+    }
+
     val sacudidaEnSegundoPlano by ServicioSacudida.activo.collectAsStateWithLifecycle()
     DetectorSacudidaActivo(habilitado = datos != null && !mostrarBusquedaRapida && !sacudidaEnSegundoPlano) {
         mostrarBusquedaRapida = true
     }
 
     val volverA = when (pantalla) {
+        "destinos", "visitas", "configurar-vehiculo" -> "inicio"
         "detalle" -> pantallaAnteriorDetalle
-        "editar", "calcular-estacion" -> "detalle"
+        "editar", "calcular-estacion", "evaluar-estacion", "reportar-estacion" -> "detalle"
         else -> null
     }
     val titulo = when (pantalla) {
-        "catalogo" -> "Catálogo"
+        "catalogo" -> "Gasolineras"
         "registrar" -> "Registrar gasolinera manual"
         "comparador" -> "Comparador de precios"
-        "servicio" -> "Evaluaciones"
-        "saturacion" -> "Reportes de espera"
+        "servicio", "evaluar-estacion" -> "Evaluaciones"
+        "saturacion", "reportar-estacion" -> "Reportes de espera"
         "calculadora", "calcular-estacion" -> "Calculadora"
         "recomendaciones" -> "Recomendaciones"
-        "configuracion" -> "Perfiles y vehículos"
+        "configuracion", "configurar-vehiculo" -> "Perfiles y vehículos"
+        "destinos" -> "Destino del viaje"
+        "visitas" -> "Mis visitas"
         "detalle" -> "Detalle de la gasolinera"
         "editar" -> "Editar gasolinera manual"
         else -> "GazoSmart"
     }
 
-    BackHandler(enabled = volverA != null && drawerState.isClosed) {
+    val menuVisible = drawerState.isOpen || drawerState.targetValue == DrawerValue.Open
+    BackHandler(enabled = volverA != null && !menuVisible) {
         if (volverA != null) pantalla = volverA
+    }
+    BackHandler(enabled = menuVisible) {
+        scope.launch { drawerState.close() }
     }
 
     LaunchedEffect(Unit) {
@@ -155,12 +202,17 @@ internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier
 
     val resultadoGuardado = estado.resultadoGuardado
     val accionFormulario = when (pantalla) {
-        "configuracion" -> when (resultadoGuardado?.accion) {
+        "configuracion", "configurar-vehiculo" -> when (resultadoGuardado?.accion) {
             AccionGuardada.PERFIL_GUARDADO -> AccionGuardada.PERFIL_GUARDADO
             else -> AccionGuardada.VEHICULO_GUARDADO
         }
-        "servicio" -> AccionGuardada.EVALUACION_REGISTRADA
-        "saturacion" -> AccionGuardada.REPORTE_REGISTRADO
+        "servicio", "evaluar-estacion" -> AccionGuardada.EVALUACION_REGISTRADA
+        "destinos" -> if (resultadoGuardado?.accion == AccionGuardada.DESTINO_SELECCIONADO) {
+            AccionGuardada.DESTINO_SELECCIONADO
+        } else {
+            AccionGuardada.DESTINO_GUARDADO
+        }
+        "saturacion", "reportar-estacion" -> AccionGuardada.REPORTE_REGISTRADO
         else -> null
     }
     val guardadoEnFormulario = accionFormulario != null && resultadoGuardado?.accion == accionFormulario
@@ -205,7 +257,7 @@ internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier
         )
         val guion = armarPlaticaGasolinera(
             gasolinera = gasolinera,
-            combustiblePreferido = actuales.preferencias.combustibleHabitual,
+            combustiblePreferido = actuales.combustibleActual,
             distanciaKm = dist,
             vehiculoActivo = actuales.vehiculoActivo,
             evaluaciones = actuales.evaluaciones,
@@ -219,84 +271,35 @@ internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier
         gesturesEnabled = volverA == null,
         drawerContent = {
             ModalDrawerSheet {
-                Text(
-                    "GazoSmart",
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    style = MaterialTheme.typography.titleLarge
-                )
-                NavigationDrawerItem(
-                    label = { Text("Inicio") },
-                    selected = pantalla == "inicio",
-                    onClick = {
-                        pantalla = "inicio"
-                        scope.launch { drawerState.close() }
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+                    Text(
+                        "GazoSmart",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    val opciones = listOf(
+                        "inicio" to "Inicio",
+                        "catalogo" to "Gasolineras",
+                        "recomendaciones" to "Recomendaciones",
+                        "comparador" to "Comparar precios",
+                        "calculadora" to "Calculadora",
+                        "visitas" to "Mis visitas",
+                        "configuracion" to "Perfiles y vehículos",
+                        "registrar" to "Registrar gasolinera",
+                        "servicio" to "Evaluaciones",
+                        "saturacion" to "Reportes de espera"
+                    )
+                    for ((destino, etiqueta) in opciones) {
+                        NavigationDrawerItem(
+                            label = { Text(etiqueta) },
+                            selected = pantalla == destino,
+                            onClick = {
+                                pantalla = destino
+                                scope.launch { drawerState.close() }
+                            }
+                        )
                     }
-                )
-                NavigationDrawerItem(
-                    label = { Text("Perfiles y vehículos") },
-                    selected = pantalla == "configuracion",
-                    onClick = {
-                        pantalla = "configuracion"
-                        scope.launch { drawerState.close() }
-                    }
-                )
-                HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                NavigationDrawerItem(
-                    label = { Text("Catálogo (API CNE y manuales)") },
-                    selected = pantalla == "catalogo",
-                    onClick = {
-                        pantalla = "catalogo"
-                        scope.launch { drawerState.close() }
-                    }
-                )
-                NavigationDrawerItem(
-                    label = { Text("Registrar gasolinera manual") },
-                    selected = pantalla == "registrar",
-                    onClick = {
-                        pantalla = "registrar"
-                        scope.launch { drawerState.close() }
-                    }
-                )
-                NavigationDrawerItem(
-                    label = { Text("Recomendaciones") },
-                    selected = pantalla == "recomendaciones",
-                    onClick = {
-                        pantalla = "recomendaciones"
-                        scope.launch { drawerState.close() }
-                    }
-                )
-                NavigationDrawerItem(
-                    label = { Text("Comparador de precios") },
-                    selected = pantalla == "comparador",
-                    onClick = {
-                        pantalla = "comparador"
-                        scope.launch { drawerState.close() }
-                    }
-                )
-                NavigationDrawerItem(
-                    label = { Text("Calculadora de carga y traslado") },
-                    selected = pantalla == "calculadora",
-                    onClick = {
-                        pantalla = "calculadora"
-                        scope.launch { drawerState.close() }
-                    }
-                )
-                NavigationDrawerItem(
-                    label = { Text("Evaluaciones de servicio") },
-                    selected = pantalla == "servicio",
-                    onClick = {
-                        pantalla = "servicio"
-                        scope.launch { drawerState.close() }
-                    }
-                )
-                NavigationDrawerItem(
-                    label = { Text("Reportes de espera") },
-                    selected = pantalla == "saturacion",
-                    onClick = {
-                        pantalla = "saturacion"
-                        scope.launch { drawerState.close() }
-                    }
-                )
+                }
             }
         }
     ) {
@@ -337,19 +340,33 @@ internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier
                 DialogoBusquedaRapida(
                     gasolineras = actuales.gasolineras,
                     preferencias = actuales.preferencias,
+                    combustible = actuales.combustibleActual,
                     vehiculoActivo = actuales.vehiculoActivo,
+                    destinoActivo = actuales.destinoActivo,
                     ubicacionActual = ubicacionUsuario,
                     narrador = narrador,
                     onUbicacionObtenida = { ubicacionUsuario = it },
-                    onCerrar = { mostrarBusquedaRapida = false }
+                    onCerrar = { mostrarBusquedaRapida = false },
+                    onAbrirCatalogo = {
+                        mostrarBusquedaRapida = false
+                        pantalla = "catalogo"
+                        viewModel.actualizarPrecios()
+                    },
+                    onConfigurarVehiculo = {
+                        mostrarBusquedaRapida = false
+                        pantalla = "configurar-vehiculo"
+                    }
                 )
             }
 
             val gasolineras = actuales.gasolineras
             val preferencias = actuales.preferencias
+            val combustibleActual = actuales.combustibleActual
             val vehiculoActivo = actuales.vehiculoActivo
             val usuarioActivo = actuales.usuarioActivo
             val visitaActiva = actuales.visitaActiva
+            val visitasTerminadas = remember(actuales.visitas) { actuales.visitas.filter { it.salidaEn != null } }
+            val resumenesVisitas = remember(visitasTerminadas) { resumirVisitasPorEstacion(visitasTerminadas) }
             val estacionDeVisita = visitaActiva?.let { visita ->
                 gasolineras.firstOrNull { it.id == visita.gasolineraID }
             }
@@ -368,16 +385,44 @@ internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier
                     "inicio" -> PantallaInicio(
                         listaGasolineras = gasolineras,
                         listaEvaluaciones = actuales.evaluaciones,
-                        preferencias = preferencias,
+                        combustibleActual = combustibleActual,
                         vehiculoActivo = vehiculoActivo,
                         aliasPerfil = usuarioActivo.alias,
+                        destinoActivo = actuales.destinoActivo,
+                        onQuitarDestino = { viewModel.elegirDestino(usuarioActivo.id, null) },
+                        guardando = estado.guardando,
                         estacionDeVisita = estacionDeVisita,
+                        ultimaVisita = visitasTerminadas.firstOrNull(),
                         onVerVisita = { abrirDetalleDesde("inicio", it) },
                         onAbrirBusquedaRapida = { mostrarBusquedaRapida = true },
+                        actualizandoPrecios = estado.actualizandoPrecios,
+                        mensajeActualizacion = estado.mensajeActualizacion.takeIf { estado.errorActualizacion },
+                        onDescargarPrecios = viewModel::actualizarPrecios,
                         onIr = { destino -> pantalla = destino }
                     )
 
-                    "configuracion" -> PantallaConfiguracion(
+                    "visitas" -> PantallaMisVisitas(
+                        visitasTerminadas = visitasTerminadas,
+                        gasolineras = gasolineras,
+                        onVerEstacion = { abrirDetalleDesde("visitas", it) }
+                    )
+
+                    "destinos" -> PantallaDestinos(
+                        usuarioID = usuarioActivo.id,
+                        destinos = actuales.destinos,
+                        ubicacionActual = ubicacionUsuario?.let { PuntoRuta(it.latitud, it.longitud) },
+                        guardando = estado.guardando,
+                        destinoGuardado = guardadoEnFormulario,
+                        onAtenderGuardado = {
+                            atenderGuardadoEnFormulario()
+                            if (resultadoGuardado?.accion == AccionGuardada.DESTINO_SELECCIONADO) pantalla = "inicio"
+                        },
+                        onGuardar = viewModel::guardarDestino,
+                        onElegir = { viewModel.elegirDestino(usuarioActivo.id, it) },
+                        onEliminar = viewModel::eliminarDestino
+                    )
+
+                    "configuracion", "configurar-vehiculo" -> PantallaConfiguracion(
                         usuarios = actuales.usuarios,
                         usuarioActivo = usuarioActivo,
                         preferencias = preferencias,
@@ -385,7 +430,11 @@ internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier
                         guardando = estado.guardando,
                         vehiculoGuardado = resultadoGuardado?.accion == AccionGuardada.VEHICULO_GUARDADO,
                         perfilGuardado = resultadoGuardado?.accion == AccionGuardada.PERFIL_GUARDADO,
-                        onAtenderGuardado = ::atenderGuardadoEnFormulario,
+                        abrirFormularioVehiculo = pantalla == "configurar-vehiculo",
+                        onAtenderGuardado = {
+                            atenderGuardadoEnFormulario()
+                            if (pantalla == "configurar-vehiculo") pantalla = "inicio"
+                        },
                         onGuardarPerfil = viewModel::guardarPerfil,
                         onCambiarPerfil = viewModel::cambiarPerfil,
                         onGuardarPreferencias = viewModel::guardarPreferencias,
@@ -397,8 +446,7 @@ internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier
                                 "Tu vehículo activo es ${it.nombre}, con rendimiento de ${it.rendimientoKmPorLitro} kilómetros por litro."
                             } ?: "Aún no has seleccionado un vehículo activo."
                             narrador.hablar(
-                                "Hola, soy tu copiloto GazoSmart. Tu combustible habitual es ${preferencias.combustibleHabitual} " +
-                                    "y tu prioridad favorita es ${preferencias.prioridadBusqueda}. $textoVehiculo"
+                                "Hola, soy tu copiloto GazoSmart. Buscaremos combustible $combustibleActual. $textoVehiculo"
                             )
                         }
                     )
@@ -411,7 +459,7 @@ internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier
                             actualizando = estado.actualizandoPrecios,
                             mensajeActualizacion = estado.mensajeActualizacion,
                             errorActualizacion = estado.errorActualizacion,
-                            combustibleHabitual = preferencias.combustibleHabitual,
+                            combustibleHabitual = combustibleActual,
                             ubicacionUsuario = ubicacionUsuario,
                             estacionHablandoId = if (narrador.hablando) narrador.estacionHablandoId else null,
                             onPlaticar = { platicarEstacionAlConductor(actuales, it) },
@@ -430,14 +478,16 @@ internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier
                         } else if (pantalla == "detalle") {
                             PantallaDetalle(
                                 gasolinera = seleccionada,
+                                usuarioID = usuarioActivo.id,
                                 guardando = estado.guardando,
-                                combustibleHabitual = preferencias.combustibleHabitual,
+                                combustibleHabitual = combustibleActual,
                                 vehiculoActivo = vehiculoActivo,
                                 ubicacionUsuario = ubicacionUsuario,
                                 visitaActiva = visitaActiva,
-                                visitasRecientes = actuales.visitas.asSequence()
-                                    .filter { it.gasolineraID == seleccionada.id && it.salidaEn != null }
+                                visitasRecientes = visitasTerminadas.asSequence()
+                                    .filter { it.gasolineraID == seleccionada.id }
                                     .take(3).toList(),
+                                resumenVisitas = resumenesVisitas[seleccionada.id],
                                 onLlegar = { viewModel.iniciarVisita(usuarioActivo.id, seleccionada.id) },
                                 onSalir = { visitaID -> viewModel.finalizarVisita(usuarioActivo.id, visitaID) },
                                 onVerVisitaActiva = {
@@ -451,6 +501,8 @@ internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier
                                     }
                                 },
                                 onCalcular = { pantalla = "calcular-estacion" },
+                                onReportar = { pantalla = "reportar-estacion" },
+                                onEvaluar = { pantalla = "evaluar-estacion" },
                                 onEliminar = { viewModel.eliminarGasolinera(seleccionada.id) }
                             )
                         } else {
@@ -473,12 +525,13 @@ internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier
 
                     "comparador" -> PantallaComparador(
                         listaGasolineras = gasolineras,
-                        combustibleHabitual = preferencias.combustibleHabitual,
+                        combustibleHabitual = combustibleActual,
                         onVerDetalle = { abrirDetalleDesde("comparador", it) }
                     )
 
-                    "servicio" -> PantallaServicio(
+                    "servicio", "evaluar-estacion" -> PantallaServicio(
                         listaGasolineras = gasolineras,
+                        gasolineraInicialId = gasolineraSeleccionadaId.takeIf { pantalla == "evaluar-estacion" },
                         listaEvaluaciones = actuales.evaluaciones,
                         guardando = estado.guardando,
                         evaluacionGuardada = guardadoEnFormulario,
@@ -486,8 +539,9 @@ internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier
                         onGuardar = viewModel::guardarEvaluacion
                     )
 
-                    "saturacion" -> PantallaSaturacion(
+                    "saturacion", "reportar-estacion" -> PantallaSaturacion(
                         listaGasolineras = gasolineras,
+                        gasolineraInicialId = gasolineraSeleccionadaId.takeIf { pantalla == "reportar-estacion" },
                         listaReportes = actuales.reportes,
                         guardando = estado.guardando,
                         reporteGuardado = guardadoEnFormulario,
@@ -497,17 +551,25 @@ internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier
 
                     "calculadora" -> PantallaCalculadora(
                         listaGasolineras = gasolineras,
-                        combustibleHabitual = preferencias.combustibleHabitual,
+                        combustibleHabitual = combustibleActual,
                         vehiculoActivo = vehiculoActivo,
-                        ubicacionUsuario = ubicacionUsuario
+                        ubicacionUsuario = ubicacionUsuario,
+                        preferencias = preferencias,
+                        destinoActivo = actuales.destinoActivo,
+                        resumenesVisitas = resumenesVisitas,
+                        onUbicacionActualizada = { ubicacionUsuario = it }
                     )
 
                     "calcular-estacion" -> PantallaCalculadora(
                         listaGasolineras = gasolineras,
                         gasolineraInicial = seleccionada,
-                        combustibleHabitual = preferencias.combustibleHabitual,
+                        combustibleHabitual = combustibleActual,
                         vehiculoActivo = vehiculoActivo,
-                        ubicacionUsuario = ubicacionUsuario
+                        ubicacionUsuario = ubicacionUsuario,
+                        preferencias = preferencias,
+                        destinoActivo = actuales.destinoActivo,
+                        resumenesVisitas = resumenesVisitas,
+                        onUbicacionActualizada = { ubicacionUsuario = it }
                     )
 
                     "recomendaciones" -> PantallaRecomendaciones(
@@ -515,8 +577,11 @@ internal fun PantallaPrincipal(viewModel: GazoSmartViewModel, modifier: Modifier
                         listaEvaluaciones = actuales.evaluaciones,
                         listaReportes = actuales.reportes,
                         preferencias = preferencias,
+                        combustibleHabitual = combustibleActual,
                         vehiculoActivo = vehiculoActivo,
                         ubicacionUsuario = ubicacionUsuario,
+                        destinoActivo = actuales.destinoActivo,
+                        resumenesVisitas = resumenesVisitas,
                         estacionHablandoId = if (narrador.hablando) narrador.estacionHablandoId else null,
                         onUbicacionActualizada = { ubicacionUsuario = it },
                         onPlaticarEstacion = { platicarEstacionAlConductor(actuales, it) },

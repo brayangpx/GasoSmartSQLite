@@ -13,6 +13,7 @@ import com.example.gazosmart.model.ReporteSaturacion
 import com.example.gazosmart.model.Usuario
 import com.example.gazosmart.model.Vehiculo
 import com.example.gazosmart.model.VisitaGasolinera
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface GasolineraDao {
@@ -100,6 +101,9 @@ interface UsuarioDao {
     @Query("SELECT * FROM usuarios WHERE activo = 1 LIMIT 1")
     suspend fun buscarActivo(): Usuario?
 
+    @Query("SELECT id FROM usuarios WHERE activo = 1 LIMIT 1")
+    fun observarActivo(): Flow<Int?>
+
     @Insert
     suspend fun insertar(usuario: Usuario): Long
 
@@ -114,6 +118,9 @@ interface UsuarioDao {
 interface VisitaGasolineraDao {
     @Query("SELECT * FROM visitas_gasolinera WHERE usuarioID = :usuarioID ORDER BY llegadaEn DESC, id DESC")
     suspend fun listar(usuarioID: Int): List<VisitaGasolinera>
+
+    @Query("SELECT * FROM visitas_gasolinera WHERE usuarioID = :usuarioID AND salidaEn IS NULL LIMIT 1")
+    fun observarActiva(usuarioID: Int): Flow<VisitaGasolinera?>
 
     @Query("SELECT EXISTS(SELECT 1 FROM visitas_gasolinera WHERE usuarioID = :usuarioID AND salidaEn IS NULL)")
     suspend fun tieneActiva(usuarioID: Int): Boolean

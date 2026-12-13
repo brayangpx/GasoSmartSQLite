@@ -20,21 +20,21 @@ data class CoordenadaUsuario(
 )
 
 fun tienePermisoUbicacion(contexto: Context): Boolean {
-    val fino = ContextCompat.checkSelfPermission(
-        contexto,
-        Manifest.permission.ACCESS_FINE_LOCATION
-    ) == PackageManager.PERMISSION_GRANTED
     val aproximado = ContextCompat.checkSelfPermission(
         contexto,
         Manifest.permission.ACCESS_COARSE_LOCATION
     ) == PackageManager.PERMISSION_GRANTED
-    return fino || aproximado
+    return tieneUbicacionPrecisa(contexto) || aproximado
 }
+
+internal fun tieneUbicacionPrecisa(contexto: Context): Boolean =
+    ContextCompat.checkSelfPermission(contexto, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
 @SuppressLint("MissingPermission")
 suspend fun obtenerUbicacionActual(
     contexto: Context,
-    tiempoEsperaMs: Long = 4500L
+    tiempoEsperaMs: Long = 4500L,
+    maxAntiguedadCacheMs: Long = 90_000L
 ): CoordenadaUsuario? {
     if (!tienePermisoUbicacion(contexto)) return null
     val manager = contexto.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
@@ -54,8 +54,7 @@ suspend fun obtenerUbicacionActual(
         }
     }
 
-    // Si hay una lectura reciente (menos de 90 segundos), la usamos de inmediato para máxima fluidez
-    if (mejorConocida != null && System.currentTimeMillis() - mejorConocida.time in 0..90_000L) {
+    if (mejorConocida != null && System.currentTimeMillis() - mejorConocida.time in 0..maxAntiguedadCacheMs) {
         return CoordenadaUsuario(mejorConocida.latitude, mejorConocida.longitude, mejorConocida.time)
     }
 

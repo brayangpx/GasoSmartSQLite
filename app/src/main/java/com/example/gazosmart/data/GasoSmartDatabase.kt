@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.gazosmart.model.DestinoViaje
 import com.example.gazosmart.model.EvaluacionServicio
 import com.example.gazosmart.model.Gasolinera
 import com.example.gazosmart.model.PreferenciasUsuario
@@ -22,9 +23,10 @@ import com.example.gazosmart.model.VisitaGasolinera
         Vehiculo::class,
         PreferenciasUsuario::class,
         Usuario::class,
-        VisitaGasolinera::class
+        VisitaGasolinera::class,
+        DestinoViaje::class
     ],
-    version = 4,
+    version = 6,
     exportSchema = true
 )
 abstract class GasoSmartDatabase : RoomDatabase() {
@@ -35,6 +37,7 @@ abstract class GasoSmartDatabase : RoomDatabase() {
     abstract fun preferencias(): PreferenciasDao
     abstract fun usuarios(): UsuarioDao
     abstract fun visitas(): VisitaGasolineraDao
+    abstract fun destinos(): DestinoViajeDao
 
     companion object {
         internal val MIGRACION_1_2 = object : Migration(1, 2) {
@@ -139,6 +142,33 @@ abstract class GasoSmartDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRACION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE vehiculos ADD COLUMN litrosHabituales REAL")
+                db.execSQL(
+                    """
+                    CREATE TABLE destinos_viaje (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        usuarioID INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+                        nombre TEXT NOT NULL,
+                        direccion TEXT NOT NULL,
+                        latitud REAL NOT NULL,
+                        longitud REAL NOT NULL,
+                        favorito INTEGER NOT NULL,
+                        activo INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX index_destinos_viaje_usuarioID ON destinos_viaje(usuarioID)")
+            }
+        }
+
+        internal val MIGRACION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE vehiculos ADD COLUMN combustible TEXT")
+            }
+        }
+
         private var instancia: GasoSmartDatabase? = null
 
         @Synchronized
@@ -147,7 +177,8 @@ abstract class GasoSmartDatabase : RoomDatabase() {
                 contexto.applicationContext,
                 GasoSmartDatabase::class.java,
                 "gazosmart.db"
-            ).addMigrations(MIGRACION_1_2, MIGRACION_2_3, MIGRACION_3_4).build().also { instancia = it }
+            ).addMigrations(MIGRACION_1_2, MIGRACION_2_3, MIGRACION_3_4, MIGRACION_4_5, MIGRACION_5_6)
+                .build().also { instancia = it }
         }
     }
 }

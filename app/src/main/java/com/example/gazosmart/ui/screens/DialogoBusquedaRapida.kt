@@ -1,23 +1,25 @@
 package com.example.gazosmart.ui.screens
 
 import android.Manifest
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.NearMe
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -27,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,86 +44,156 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.gazosmart.CoordenadaUsuario
+import com.example.gazosmart.ErrorCostoPorCarretera
+import com.example.gazosmart.MENOR_COSTO_TOTAL
 import com.example.gazosmart.NarradorVoz
 import com.example.gazosmart.abrirRutaGoogleMaps
 import com.example.gazosmart.armarPlaticaRutaRapida
+import com.example.gazosmart.consultarCostosPorCarretera
+import com.example.gazosmart.model.DestinoViaje
 import com.example.gazosmart.model.Gasolinera
 import com.example.gazosmart.model.PreferenciasUsuario
 import com.example.gazosmart.model.Vehiculo
 import com.example.gazosmart.obtenerUbicacionActual
 import com.example.gazosmart.seleccionarEstacionPorPrioridad
 import com.example.gazosmart.tienePermisoUbicacion
+import com.example.gazosmart.validarLitrosHabituales
 import kotlinx.coroutines.launch
+import java.text.NumberFormat
+import java.util.Locale
 
 @Composable
 fun DialogoBusquedaRapida(
     gasolineras: List<Gasolinera>,
     preferencias: PreferenciasUsuario,
+    combustible: String,
     vehiculoActivo: Vehiculo?,
     ubicacionActual: CoordenadaUsuario?,
     narrador: NarradorVoz,
     onUbicacionObtenida: (CoordenadaUsuario) -> Unit,
     onCerrar: () -> Unit,
+    destinoActivo: DestinoViaje? = null,
     enVentanaPropia: Boolean = false,
     onPrepararSeleccion: suspend () -> Boolean = { true },
-    onRutaAbierta: () -> Unit = onCerrar
+    onRutaAbierta: () -> Unit = onCerrar,
+    onAbrirCatalogo: () -> Unit,
+    onConfigurarVehiculo: () -> Unit
 ) {
     val contexto = LocalContext.current
     val scope = rememberCoroutineScope()
     var procesando by remember { mutableStateOf(false) }
     var prioridadPendientePermiso by rememberSaveable { mutableStateOf<String?>(null) }
+    var radioPendientePermiso by rememberSaveable { mutableStateOf(preferencias.radioBusquedaKm) }
     var mensajeError by remember { mutableStateOf<String?>(null) }
+    var prioridadParaAmpliar by remember { mutableStateOf<String?>(null) }
+    var sugerirVehiculo by remember { mutableStateOf(false) }
+    val litros = vehiculoActivo?.litrosHabituales?.takeIf(::validarLitrosHabituales)
+    val radio = preferencias.radioBusquedaKm
+    val radioAmpliado = radio * 2.5
+    val numero = remember {
+        NumberFormat.getNumberInstance(Locale.forLanguageTag("es-MX")).apply { maximumFractionDigits = 2 }
+    }
 
-    fun ejecutarSeleccion(prioridadElegida: String) {
+    fun avisar(mensaje: String) {
+        mensajeError = mensaje
+        if (preferencias.vozAutomatica) narrador.hablar(mensaje)
+    }
+
+    fun sinEstaciones(prioridad: String, radioActual: Double) {
+        prioridadParaAmpliar = prioridad.takeIf { radioActual == radio }
+        avisar("No encontramos gasolineras con ubicación y precio de $combustible en ${numero.format(radioActual)} km.")
+    }
+
+    suspend fun abrirMenorCosto(vehiculo: Vehiculo, litros: Double, radioActual: Double) {
+        val comparacion = try {
+            consultarCostosPorCarretera(
+                contexto = contexto,
+                lista = gasolineras,
+                combustible = combustible,
+                radioBusquedaKm = radioActual,
+                litros = litros,
+                rendimiento = vehiculo.rendimientoKmPorLitro,
+                ubicacionPrevia = ubicacionActual,
+                destinoActivo = destinoActivo,
+                onUbicacionActualizada = onUbicacionObtenida
+            )
+        } catch (error: ErrorCostoPorCarretera) {
+            if (error.sinEstacionesEnRadio) sinEstaciones(MENOR_COSTO_TOTAL, radioActual)
+            else avisar(error.message.orEmpty())
+            return
+        }
+        val recomendada = comparacion.recomendada
+        val ahorro = comparacion.ahorroMxn
+
+        val referencia = if (destinoActivo == null) "la más cercana por carretera" else "la que menos desvía tu viaje"
+        val detalle = when {
+            ahorro >= 0.01 -> "Ahorras unos ${numero.format(ahorro)} pesos frente a $referencia."
+            comparacion.estaciones.size == 1 -> "Es la única estación con ruta y precio disponibles."
+            else -> "Es la opción con menor costo estimado y el recorrido más corto en caso de empate."
+        }
+        val mensaje = "${recomendada.gasolinera.nombre}. Para ${numero.format(litros)} litros, " +
+            "el costo estimado es de ${numero.format(recomendada.totalMxn)} pesos. $detalle"
+        if (abrirRutaGoogleMaps(contexto, recomendada.gasolinera, preferencias.usuarioID, destinoActivo)) {
+            val resumen = "${numero.format(litros)} L · \$${numero.format(recomendada.totalMxn)} estimados" +
+                if (ahorro >= 0.01) "\nAhorras aprox. \$${numero.format(ahorro)}" else ""
+            Toast.makeText(contexto, resumen, Toast.LENGTH_LONG).show()
+            if (preferencias.vozAutomatica) narrador.hablar(mensaje, recomendada.gasolinera.id)
+            onRutaAbierta()
+        }
+    }
+
+    fun ejecutarSeleccion(prioridadElegida: String, radioActual: Double) {
         if (procesando) return
+        val porCosto = prioridadElegida == MENOR_COSTO_TOTAL
         procesando = true
         mensajeError = null
         scope.launch {
-            val coord = if (ubicacionActual != null &&
-                System.currentTimeMillis() - ubicacionActual.marcaTiempo < 60_000L
-            ) {
-                ubicacionActual
-            } else {
-                obtenerUbicacionActual(contexto)?.also(onUbicacionObtenida) ?: ubicacionActual
-            }
+            try {
+                if (porCosto && vehiculoActivo != null && litros != null) {
+                    abrirMenorCosto(vehiculoActivo, litros, radioActual)
+                    return@launch
+                }
+                val coord = if (ubicacionActual != null &&
+                    System.currentTimeMillis() - ubicacionActual.marcaTiempo in 0..60_000L
+                ) {
+                    ubicacionActual
+                } else {
+                    obtenerUbicacionActual(contexto, maxAntiguedadCacheMs = 60_000L)?.also(onUbicacionObtenida)
+                }
 
-            if (coord == null) {
-                procesando = false
-                val aviso = "No se pudo obtener tu ubicación GPS. Activa la ubicación del teléfono e inténtalo de nuevo."
-                mensajeError = aviso
-                if (preferencias.vozAutomatica) narrador.hablar(aviso)
-                return@launch
-            }
+                if (coord == null) {
+                    avisar("No se pudo obtener tu ubicación GPS. Activa la ubicación del teléfono e inténtalo de nuevo.")
+                    return@launch
+                }
 
-            val recomendacion = seleccionarEstacionPorPrioridad(
-                lista = gasolineras,
-                latUsuario = coord.latitud,
-                lonUsuario = coord.longitud,
-                combustible = preferencias.combustibleHabitual,
-                prioridad = prioridadElegida,
-                radioBusquedaKm = preferencias.radioBusquedaKm
-            )
-
-            procesando = false
-            if (recomendacion == null) {
-                val aviso = "No hay gasolineras activas con coordenadas y precio de ${preferencias.combustibleHabitual}. " +
-                    "Descarga estaciones en el Catálogo o registra una estación con ubicación."
-                mensajeError = aviso
-                if (preferencias.vozAutomatica) narrador.hablar(aviso)
-                return@launch
-            }
-
-            if (preferencias.vozAutomatica) {
-                val guion = armarPlaticaRutaRapida(
-                    recomendacion = recomendacion,
-                    combustible = preferencias.combustibleHabitual,
+                val recomendacion = seleccionarEstacionPorPrioridad(
+                    lista = gasolineras,
+                    latUsuario = coord.latitud,
+                    lonUsuario = coord.longitud,
+                    combustible = combustible,
                     prioridad = prioridadElegida,
-                    vehiculoActivo = vehiculoActivo
+                    radioBusquedaKm = radioActual
                 )
-                narrador.hablar(guion, recomendacion.gasolinera.id)
-            }
 
-            if (abrirRutaGoogleMaps(contexto, recomendacion.gasolinera)) onRutaAbierta()
+                if (recomendacion == null) {
+                    sinEstaciones(prioridadElegida, radioActual)
+                    return@launch
+                }
+
+                if (preferencias.vozAutomatica) {
+                    val guion = armarPlaticaRutaRapida(
+                        recomendacion = recomendacion,
+                        combustible = combustible,
+                        prioridad = prioridadElegida,
+                        vehiculoActivo = vehiculoActivo
+                    )
+                    narrador.hablar(guion, recomendacion.gasolinera.id)
+                }
+
+                if (abrirRutaGoogleMaps(contexto, recomendacion.gasolinera, preferencias.usuarioID)) onRutaAbierta()
+            } finally {
+                procesando = false
+            }
         }
     }
 
@@ -132,25 +205,45 @@ fun DialogoBusquedaRapida(
         val pendiente = prioridadPendientePermiso
         prioridadPendientePermiso = null
         if (concedido && pendiente != null) {
-            ejecutarSeleccion(pendiente)
+            ejecutarSeleccion(pendiente, radioPendientePermiso)
         } else {
             mensajeError = "Se necesita permiso de ubicación para recomendar una gasolinera cercana."
         }
     }
 
-    fun alTocarOpcion(prioridad: String) {
+    fun abrirAjuste(accion: () -> Unit) {
+        if (procesando) return
+        scope.launch {
+            procesando = true
+            try {
+                if (onPrepararSeleccion()) accion()
+                else mensajeError = "Desbloquea el teléfono para continuar."
+            } finally {
+                procesando = false
+            }
+        }
+    }
+
+    fun alTocarOpcion(prioridad: String, radioActual: Double = radio) {
         if (procesando || prioridadPendientePermiso != null) return
-        procesando = true
+        sugerirVehiculo = prioridad == MENOR_COSTO_TOTAL && litros == null
+        prioridadParaAmpliar = null
         mensajeError = null
+        if (sugerirVehiculo) {
+            mensajeError = "Configura el vehículo activo y los litros que sueles cargar para estimar el costo."
+            return
+        }
+        procesando = true
         scope.launch {
             val puedeContinuar = onPrepararSeleccion()
             procesando = false
             if (!puedeContinuar) {
                 mensajeError = "Desbloquea el teléfono para iniciar la ruta."
             } else if (tienePermisoUbicacion(contexto)) {
-                ejecutarSeleccion(prioridad)
+                ejecutarSeleccion(prioridad, radioActual)
             } else {
                 prioridadPendientePermiso = prioridad
+                radioPendientePermiso = radioActual
                 lanzadorPermiso.launch(
                     arrayOf(
                         Manifest.permission.ACCESS_FINE_LOCATION,
@@ -178,8 +271,8 @@ fun DialogoBusquedaRapida(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Búsqueda rápida", style = MaterialTheme.typography.headlineSmall)
-                    IconButton(onClick = { if (!procesando) onCerrar() }) {
+                    Text("Búsqueda rápida", modifier = Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+                    IconButton(onClick = onCerrar) {
                         Icon(Icons.Default.Close, contentDescription = "Cerrar")
                     }
                 }
@@ -192,13 +285,27 @@ fun DialogoBusquedaRapida(
                 ) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            "Combustible: ${preferencias.combustibleHabitual}" +
+                            "Combustible: $combustible" +
                                 (vehiculoActivo?.takeUnless { enVentanaPropia }?.let { " · ${it.nombre}" } ?: ""),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSecondaryContainer
                         )
                         Text(
-                            "Realiza esta selección con el vehículo detenido o con ayuda de un acompañante. Un toque abrirá Google Maps.",
+                            if (litros == null) "Radio de búsqueda: ${numero.format(radio)} km"
+                            else "${numero.format(litros)} L por carga · Radio: ${numero.format(radio)} km",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        if (destinoActivo != null) {
+                            Text(
+                                if (enVentanaPropia) "Carga + traslado usa el destino del viaje."
+                                else "Destino para carga + traslado: ${destinoActivo.nombre}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                        Text(
+                            "Úsala con el vehículo detenido o con ayuda de un acompañante.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer
                         )
@@ -213,75 +320,54 @@ fun DialogoBusquedaRapida(
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(28.dp))
                         Spacer(Modifier.width(12.dp))
-                        Text("Localizando mejor estación y trazando ruta…")
+                        Text("Buscando gasolinera…")
+                    }
+                } else if (gasolineras.isEmpty()) {
+                    Text("Descarga precios para buscar gasolineras cerca de ti.")
+                    FilledTonalButton(onClick = { abrirAjuste(onAbrirCatalogo) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Descargar precios")
                     }
                 } else {
-                    val prefierePrecio = preferencias.prioridadBusqueda == "Menor precio"
-
-                    // Únicamente las dos opciones definidas en el documento (sección 2.4):
-                    // 1. Menor precio
-                    if (prefierePrecio) {
-                        Button(
-                            onClick = { alTocarOpcion("Menor precio") },
-                            modifier = Modifier.fillMaxWidth().height(72.dp),
-                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp)
-                        ) {
-                            Icon(Icons.Default.AttachMoney, contentDescription = null, modifier = Modifier.size(28.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                "Menor precio ★",
-                                style = MaterialTheme.typography.titleLarge
-                            )
-                        }
-                    } else {
-                        FilledTonalButton(
-                            onClick = { alTocarOpcion("Menor precio") },
-                            modifier = Modifier.fillMaxWidth().height(72.dp)
-                        ) {
-                            Icon(Icons.Default.AttachMoney, contentDescription = null, modifier = Modifier.size(28.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                "Menor precio",
-                                style = MaterialTheme.typography.titleLarge
-                            )
-                        }
+                    FilledTonalButton(
+                        onClick = { alTocarOpcion("Menor precio") },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)
+                    ) {
+                        Icon(Icons.Default.AttachMoney, contentDescription = null, modifier = Modifier.size(28.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Precio por litro", style = MaterialTheme.typography.titleMedium)
                     }
 
-                    // 2. Menor distancia
-                    if (!prefierePrecio) {
-                        Button(
-                            onClick = { alTocarOpcion("Menor distancia") },
-                            modifier = Modifier.fillMaxWidth().height(72.dp),
-                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp)
-                        ) {
-                            Icon(Icons.Default.NearMe, contentDescription = null, modifier = Modifier.size(28.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                "Menor distancia ★",
-                                style = MaterialTheme.typography.titleLarge
-                            )
-                        }
-                    } else {
-                        FilledTonalButton(
-                            onClick = { alTocarOpcion("Menor distancia") },
-                            modifier = Modifier.fillMaxWidth().height(72.dp)
-                        ) {
-                            Icon(Icons.Default.NearMe, contentDescription = null, modifier = Modifier.size(28.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                "Menor distancia",
-                                style = MaterialTheme.typography.titleLarge
-                            )
-                        }
+                    FilledTonalButton(
+                        onClick = { alTocarOpcion("Menor distancia") },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)
+                    ) {
+                        Icon(Icons.Default.NearMe, contentDescription = null, modifier = Modifier.size(28.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Más cercana", style = MaterialTheme.typography.titleMedium)
+                    }
+
+                    FilledTonalButton(
+                        onClick = { alTocarOpcion(MENOR_COSTO_TOTAL) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)
+                    ) {
+                        Text("Carga + traslado", style = MaterialTheme.typography.titleMedium)
                     }
                 }
 
-                if (mensajeError != null) {
+                mensajeError?.let {
                     Text(
-                        mensajeError!!,
+                        it,
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodyMedium
                     )
+                }
+                if (sugerirVehiculo && !procesando) {
+                    TextButton(onClick = { abrirAjuste(onConfigurarVehiculo) }) { Text("Configurar vehículo") }
+                }
+                prioridadParaAmpliar?.let { prioridad ->
+                    TextButton(onClick = { alTocarOpcion(prioridad, radioAmpliado) }) {
+                        Text("Ampliar búsqueda a ${numero.format(radioAmpliado)} km")
+                    }
                 }
             }
         }
@@ -290,9 +376,10 @@ fun DialogoBusquedaRapida(
         contenido()
     } else {
         Dialog(
-            onDismissRequest = { if (!procesando) onCerrar() },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-            content = contenido
-        )
+            onDismissRequest = onCerrar,
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(Modifier.verticalScroll(rememberScrollState())) { contenido() }
+        }
     }
 }

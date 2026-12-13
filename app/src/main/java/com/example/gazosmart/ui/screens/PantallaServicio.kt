@@ -36,9 +36,10 @@ fun PantallaServicio(
     guardando: Boolean,
     evaluacionGuardada: Boolean,
     onAtenderGuardado: () -> Unit,
-    onGuardar: (EvaluacionServicio) -> Unit
+    onGuardar: (EvaluacionServicio) -> Unit,
+    gasolineraInicialId: Int? = null
 ) {
-    var gasolineraID by rememberSaveable { mutableStateOf<Int?>(null) }
+    var gasolineraID by rememberSaveable(gasolineraInicialId) { mutableStateOf(gasolineraInicialId) }
     var atencion by rememberSaveable { mutableStateOf("") }
     var limpieza by rememberSaveable { mutableStateOf("") }
     var rapidez by rememberSaveable { mutableStateOf("") }
