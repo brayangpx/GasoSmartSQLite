@@ -1,5 +1,7 @@
 package com.example.gazosmart.ui.screens
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -67,11 +69,13 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.withResumed
 import com.example.gazosmart.ServicioSacudida
+import com.example.gazosmart.ServicioVisitaAutomatica
+import com.example.gazosmart.FaseVisita
 import com.example.gazosmart.model.PreferenciasUsuario
 import com.example.gazosmart.model.Usuario
 import com.example.gazosmart.model.Vehiculo
-import com.example.gazosmart.prioridadesBusquedaDisponibles
 import com.example.gazosmart.tiposVehiculoDisponibles
+import com.example.gazosmart.validarLitrosHabituales
 import com.example.gazosmart.validarVehiculo
 import kotlinx.coroutines.launch
 
@@ -94,10 +98,15 @@ fun PantallaConfiguracion(
     onGuardarVehiculo: (Vehiculo) -> Unit,
     onActivarVehiculo: (Vehiculo) -> Unit,
     onEliminarVehiculo: (Vehiculo) -> Unit,
-    onProbarVoz: () -> Unit
+    onProbarVoz: () -> Unit,
+    abrirFormularioVehiculo: Boolean = false
 ) {
-    var mostrarFormularioVehiculo by rememberSaveable(usuarioActivo.id) { mutableStateOf(false) }
-    var vehiculoEditandoId by rememberSaveable(usuarioActivo.id) { mutableStateOf<Int?>(null) }
+    var mostrarFormularioVehiculo by rememberSaveable(usuarioActivo.id, abrirFormularioVehiculo) {
+        mutableStateOf(abrirFormularioVehiculo)
+    }
+    var vehiculoEditandoId by rememberSaveable(usuarioActivo.id, abrirFormularioVehiculo) {
+        mutableStateOf(if (abrirFormularioVehiculo) vehiculos.firstOrNull { it.activo }?.id else null)
+    }
     var vehiculoPorEliminar by remember(usuarioActivo.id) { mutableStateOf<Vehiculo?>(null) }
     var mostrarEditorPerfil by rememberSaveable { mutableStateOf(false) }
     var renombrarPerfil by rememberSaveable { mutableStateOf(false) }
@@ -155,6 +164,7 @@ fun PantallaConfiguracion(
     if (mostrarFormularioVehiculo) {
         DialogoFormularioVehiculo(
             vehiculoInicial = vehiculoEditar,
+            combustibleRespaldo = preferencias.combustibleHabitual,
             usuarioID = usuarioActivo.id,
             guardando = guardando,
             onCancelar = {
@@ -221,45 +231,21 @@ fun PantallaConfiguracion(
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Preferencias de viaje", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        "Configúralo una sola vez: GazoSmart recordará estos datos en tus consultas, recomendaciones y al agitar el teléfono.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("1. Tu combustible habitual", style = MaterialTheme.typography.titleSmall)
-                        SelectorCombustible(preferencias.combustibleHabitual) { nuevoCombustible ->
-                            if (nuevoCombustible != preferencias.combustibleHabitual) {
-                                onGuardarPreferencias(preferencias.copy(combustibleHabitual = nuevoCombustible))
+                    if (vehiculos.firstOrNull { it.activo }?.combustible == null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Combustible de respaldo", style = MaterialTheme.typography.titleSmall)
+                            Text("Se usa cuando el vehículo activo no tiene combustible asignado o buscas sin vehículo.",
+                                style = MaterialTheme.typography.bodySmall)
+                            SelectorCombustible(preferencias.combustibleHabitual) { nuevoCombustible ->
+                                if (nuevoCombustible != preferencias.combustibleHabitual) {
+                                    onGuardarPreferencias(preferencias.copy(combustibleHabitual = nuevoCombustible))
+                                }
                             }
                         }
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("2. Tu prioridad favorita", style = MaterialTheme.typography.titleSmall)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (prioridad in prioridadesBusquedaDisponibles) {
-                                FilterChip(
-                                    selected = preferencias.prioridadBusqueda == prioridad,
-                                    onClick = {
-                                        if (preferencias.prioridadBusqueda != prioridad) {
-                                            onGuardarPreferencias(preferencias.copy(prioridadBusqueda = prioridad))
-                                        }
-                                    },
-                                    label = { Text(prioridad) }
-                                )
-                            }
-                        }
-                        Text(
-                            "Al agitar el teléfono seguirán mostrándose ambas opciones para que elijas cualquiera con un solo toque.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("3. Zona cercana de búsqueda", style = MaterialTheme.typography.titleSmall)
+                        Text("Zona cercana de búsqueda", style = MaterialTheme.typography.titleSmall)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             for (radio in radiosDisponiblesKm) {
                                 FilterChip(
@@ -300,6 +286,27 @@ fun PantallaConfiguracion(
                         Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text("Probar voz del copiloto")
+                    }
+                }
+            }
+        }
+
+        item(key = "cronometro_maps") {
+            val contexto = LocalContext.current
+            val seguimiento by ServicioVisitaAutomatica.estado.collectAsState()
+            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Cronómetro en Google Maps", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Con ubicación precisa, GazoSmart registra la llegada y salida durante el recorrido.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    PermitirCronometroEnMaps()
+                    if (seguimiento?.fase?.let { it != FaseVisita.ERROR } == true) {
+                        TextButton(onClick = {
+                            contexto.stopService(Intent(contexto, ServicioVisitaAutomatica::class.java))
+                        }) { Text("Detener seguimiento por GPS") }
                     }
                 }
             }
@@ -382,7 +389,8 @@ fun PantallaConfiguracion(
                             Column(Modifier.weight(1f)) {
                                 Text(vehiculo.nombre, style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    "${vehiculo.tipo} · Rendimiento: ${vehiculo.rendimientoKmPorLitro} km/L",
+                                    "${vehiculo.tipo} · ${vehiculo.combustible ?: preferencias.combustibleHabitual} · " +
+                                        "${vehiculo.rendimientoKmPorLitro} km/L",
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             }
@@ -533,6 +541,7 @@ private fun AjusteSacudidaSegundoPlano() {
 @Composable
 private fun DialogoFormularioVehiculo(
     vehiculoInicial: Vehiculo?,
+    combustibleRespaldo: String,
     usuarioID: Int,
     guardando: Boolean,
     onCancelar: () -> Unit,
@@ -542,8 +551,14 @@ private fun DialogoFormularioVehiculo(
     var tipo by rememberSaveable(vehiculoInicial?.id) {
         mutableStateOf(vehiculoInicial?.tipo ?: tiposVehiculoDisponibles.first())
     }
+    var combustible by rememberSaveable(vehiculoInicial?.id) {
+        mutableStateOf(vehiculoInicial?.combustible ?: combustibleRespaldo)
+    }
     var rendimiento by rememberSaveable(vehiculoInicial?.id) {
         mutableStateOf(vehiculoInicial?.rendimientoKmPorLitro?.toString() ?: "")
+    }
+    var litrosHabituales by rememberSaveable(vehiculoInicial?.id) {
+        mutableStateOf(vehiculoInicial?.litrosHabituales?.toString() ?: "")
     }
     var marcarActivo by rememberSaveable(vehiculoInicial?.id) {
         mutableStateOf(vehiculoInicial?.activo ?: true)
@@ -554,7 +569,10 @@ private fun DialogoFormularioVehiculo(
         onDismissRequest = onCancelar,
         title = { Text(if (vehiculoInicial == null) "Registrar vehículo" else "Editar vehículo") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = nombre,
                     onValueChange = {
@@ -577,6 +595,9 @@ private fun DialogoFormularioVehiculo(
                     }
                 }
 
+                Text("Combustible", style = MaterialTheme.typography.labelLarge)
+                SelectorCombustible(combustible) { combustible = it }
+
                 OutlinedTextField(
                     value = rendimiento,
                     onValueChange = {
@@ -585,6 +606,19 @@ private fun DialogoFormularioVehiculo(
                     },
                     label = { Text("Rendimiento (km/L)") },
                     supportingText = { Text("Kilómetros que recorre con 1 litro (ej. 14.5)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = litrosHabituales,
+                    onValueChange = {
+                        litrosHabituales = it
+                        error = ""
+                    },
+                    label = { Text("Litros habituales de carga") },
+                    supportingText = { Text("Para la opción Menor costo total del gesto") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -613,13 +647,20 @@ private fun DialogoFormularioVehiculo(
                         error = "Ingresa un rendimiento numérico válido en km/L"
                         return@Button
                     }
+                    val litros = litrosHabituales.trim().replace(',', '.').toDoubleOrNull()
+                    if (litrosHabituales.isNotBlank() && (litros == null || !validarLitrosHabituales(litros))) {
+                        error = "Ingresa una cantidad de litros mayor a cero"
+                        return@Button
+                    }
                     val candidato = Vehiculo(
                         id = vehiculoInicial?.id ?: 0,
                         nombre = nombre.trim(),
                         tipo = tipo,
                         rendimientoKmPorLitro = kmL,
                         activo = marcarActivo,
-                        usuarioID = usuarioID
+                        usuarioID = usuarioID,
+                        litrosHabituales = litros,
+                        combustible = combustible
                     )
                     if (!validarVehiculo(candidato)) {
                         error = "Completa el nombre y un rendimiento entre 0.1 y 150 km/L"

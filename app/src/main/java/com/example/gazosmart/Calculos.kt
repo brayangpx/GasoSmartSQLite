@@ -94,50 +94,35 @@ fun seleccionarEstacionPorPrioridad(
     data class Candidata(val gasolinera: Gasolinera, val distancia: Double, val precio: Double)
 
     val candidatas = lista.mapNotNull { gasolinera ->
-        if (!gasolinera.activa) return@mapNotNull null
-        val precio = precioCombustible(gasolinera, combustible) ?: return@mapNotNull null
+        if (!gasolinera.activa || !validarCoordenadas(gasolinera.latitud, gasolinera.longitud)) return@mapNotNull null
+        val precio = precioCombustible(gasolinera, combustible)
+            ?.takeIf { it.isFinite() && it > 0.0 } ?: return@mapNotNull null
         val dist = distanciaEstacionKm(gasolinera, latUsuario, lonUsuario) ?: return@mapNotNull null
-        Candidata(gasolinera, dist, precio)
+        if (dist <= radioBusquedaKm) Candidata(gasolinera, dist, precio) else null
     }
-    if (candidatas.isEmpty()) return null
-
-    val enZona = candidatas.filter { it.distancia <= radioBusquedaKm }
-    val enZonaAmpliada = if (enZona.isNotEmpty()) enZona else candidatas.filter { it.distancia <= radioBusquedaKm * 2.5 }
-    val grupoEvaluado = when {
-        enZona.isNotEmpty() -> enZona
-        enZonaAmpliada.isNotEmpty() -> enZonaAmpliada
-        else -> candidatas
-    }
-    val estaEnZonaOriginal = enZona.isNotEmpty()
 
     return when (prioridad) {
         "Menor distancia" -> {
             val elegida = candidatas.minWithOrNull(compareBy<Candidata> { it.distancia }.thenBy { it.precio })
                 ?: return null
-            val enRadio = elegida.distancia <= radioBusquedaKm
             RecomendacionUbicacion(
                 gasolinera = elegida.gasolinera,
                 distanciaKm = elegida.distancia,
                 precioLitro = elegida.precio,
-                dentroDeZonaCercana = enRadio,
+                dentroDeZonaCercana = true,
                 explicacion = "Más cercana (${String.format("%.1f", elegida.distancia)} km) · " +
                     "$combustible a ${String.format("%.2f", elegida.precio)} MXN/L"
             )
         }
         else -> {
-            val elegida = grupoEvaluado.minWithOrNull(compareBy<Candidata> { it.precio }.thenBy { it.distancia })
+            val elegida = candidatas.minWithOrNull(compareBy<Candidata> { it.precio }.thenBy { it.distancia })
                 ?: return null
-            val avisoZona = if (estaEnZonaOriginal) {
-                "en un radio de ${String.format("%.0f", radioBusquedaKm)} km"
-            } else {
-                "más cercana disponible (${String.format("%.1f", elegida.distancia)} km)"
-            }
             RecomendacionUbicacion(
                 gasolinera = elegida.gasolinera,
                 distanciaKm = elegida.distancia,
                 precioLitro = elegida.precio,
-                dentroDeZonaCercana = estaEnZonaOriginal,
-                explicacion = "Menor precio $avisoZona: ${String.format("%.2f", elegida.precio)} MXN/L · " +
+                dentroDeZonaCercana = true,
+                explicacion = "Menor precio en el radio de búsqueda: ${String.format("%.2f", elegida.precio)} MXN/L · " +
                     "a ${String.format("%.1f", elegida.distancia)} km"
             )
         }
@@ -260,9 +245,7 @@ fun obtenerRecomendacion(
             prioridad = criterio,
             radioBusquedaKm = radioBusquedaKm
         )
-        if (porUbicacion != null) {
-            return Recomendacion(listOf(porUbicacion.gasolinera), porUbicacion.explicacion)
-        }
+        return porUbicacion?.let { Recomendacion(listOf(it.gasolinera), it.explicacion) }
     }
 
     return when (criterio) {

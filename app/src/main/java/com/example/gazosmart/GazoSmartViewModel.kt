@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.gazosmart.data.DatosGasolineras
 import com.example.gazosmart.data.GasolineraRepository
+import com.example.gazosmart.model.DestinoViaje
 import com.example.gazosmart.model.EvaluacionServicio
 import com.example.gazosmart.model.Gasolinera
 import com.example.gazosmart.model.PreferenciasUsuario
@@ -24,7 +25,9 @@ internal enum class AccionGuardada {
     EVALUACION_REGISTRADA,
     REPORTE_REGISTRADO,
     VEHICULO_GUARDADO,
-    PERFIL_GUARDADO
+    PERFIL_GUARDADO,
+    DESTINO_GUARDADO,
+    DESTINO_SELECCIONADO
 }
 
 internal class ResultadoGuardado(
@@ -114,6 +117,26 @@ internal class GazoSmartViewModel(
 
     fun guardarPreferencias(preferencias: PreferenciasUsuario) {
         guardar { repositorio.guardarPreferencias(preferencias) }
+    }
+
+    fun guardarDestino(destino: DestinoViaje) {
+        val mensaje = if (destino.favorito) "Destino guardado" else "Destino seleccionado para este viaje"
+        val accion = if (destino.id == 0) AccionGuardada.DESTINO_SELECCIONADO else AccionGuardada.DESTINO_GUARDADO
+        guardar(mensaje, accion) { repositorio.guardarDestino(destino) }
+    }
+
+    fun elegirDestino(usuarioID: Int, destinoID: Int?) {
+        if (destinoID == null) {
+            guardar("Destino del viaje quitado") { repositorio.elegirDestino(usuarioID) }
+        } else {
+            guardar("Destino seleccionado", AccionGuardada.DESTINO_SELECCIONADO) {
+                repositorio.elegirDestino(usuarioID, destinoID)
+            }
+        }
+    }
+
+    fun eliminarDestino(destino: DestinoViaje) {
+        guardar("Destino habitual eliminado") { repositorio.eliminarDestino(destino) }
     }
 
     fun guardarPerfil(alias: String, usuarioID: Int?) {

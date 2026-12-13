@@ -12,6 +12,7 @@ import java.util.Locale
 
 val tiposVehiculoDisponibles = listOf("Automóvil", "Camioneta / SUV", "Motocicleta", "Pick-up / Carga")
 val prioridadesBusquedaDisponibles = listOf("Menor precio", "Menor distancia")
+internal val combustiblesDisponibles = listOf("Regular", "Premium", "Diésel")
 
 fun validarCoordenadas(latitud: Double?, longitud: Double?): Boolean {
     if (latitud == null && longitud == null) return true
@@ -39,11 +40,15 @@ fun validarVehiculo(vehiculo: Vehiculo): Boolean {
         vehiculo.tipo.isNotBlank() &&
         vehiculo.rendimientoKmPorLitro.isFinite() &&
         vehiculo.rendimientoKmPorLitro > 0.0 &&
-        vehiculo.rendimientoKmPorLitro <= 150.0
+        vehiculo.rendimientoKmPorLitro <= 150.0 &&
+        (vehiculo.combustible == null || vehiculo.combustible in combustiblesDisponibles) &&
+        (vehiculo.litrosHabituales == null || validarLitrosHabituales(vehiculo.litrosHabituales))
 }
 
+fun validarLitrosHabituales(litros: Double): Boolean = litros.isFinite() && litros > 0.0
+
 fun validarPreferencias(preferencias: PreferenciasUsuario): Boolean {
-    return preferencias.combustibleHabitual in listOf("Regular", "Premium", "Diésel") &&
+    return preferencias.combustibleHabitual in combustiblesDisponibles &&
         preferencias.prioridadBusqueda in prioridadesBusquedaDisponibles &&
         preferencias.radioBusquedaKm.isFinite() &&
         preferencias.radioBusquedaKm in 1.0..200.0

@@ -11,11 +11,13 @@ import com.example.gazosmart.data.GasoSmartDatabase
 import com.example.gazosmart.data.GasolineraRepository
 import com.example.gazosmart.data.PreciosEstacionCne
 import com.example.gazosmart.model.Gasolinera
+import com.example.gazosmart.model.Vehiculo
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,14 +26,17 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class UbicacionGasolineraTest {
     @Test
-    fun migraLaBaseDesdeV1HastaV4YCompletaElMunicipioSinBorrarDatosLocales() = runBlocking {
+    fun migraLaBaseDesdeV1YCompletaElMunicipioSinBorrarDatosLocales() = runBlocking {
         val contexto = InstrumentationRegistry.getInstrumentation().targetContext
         val nombreDb = "prueba-municipio-${UUID.randomUUID()}.db"
         val permiso = "PL/658/EXP/ES/2015"
         crearBaseAnterior(contexto, nombreDb, permiso)
 
         val db = Room.databaseBuilder(contexto, GasoSmartDatabase::class.java, nombreDb)
-            .addMigrations(GasoSmartDatabase.MIGRACION_1_2, GasoSmartDatabase.MIGRACION_2_3, GasoSmartDatabase.MIGRACION_3_4)
+            .addMigrations(
+                GasoSmartDatabase.MIGRACION_1_2, GasoSmartDatabase.MIGRACION_2_3,
+                GasoSmartDatabase.MIGRACION_3_4, GasoSmartDatabase.MIGRACION_4_5, GasoSmartDatabase.MIGRACION_5_6
+            )
             .build()
         try {
             val repositorio = GasolineraRepository(
@@ -58,7 +63,6 @@ class UbicacionGasolineraTest {
             assertTrue(coincideBusqueda(importada, "tijuana"))
             assertTrue(coincideBusqueda(datos.gasolineras.first { it.id == 30 }, "queretaro"))
 
-            // La estación manual (id = 30) sí puede editarse con ubicación y fotografía
             val manual = datos.gasolineras.first { it.id == 30 }
             repositorio.guardarGasolinera(
                 manual.copy(
@@ -89,12 +93,71 @@ class UbicacionGasolineraTest {
     }
 
     @Test
+    fun migraDesdeV4ConservandoElVehiculoYLaVisita() = runBlocking {
+        val contexto = InstrumentationRegistry.getInstrumentation().targetContext
+        val nombreDb = "prueba-migracion-destinos-${UUID.randomUUID()}.db"
+        crearBaseAnterior(contexto, nombreDb, "PL/658/EXP/ES/2015", version = 4)
+        val db = Room.databaseBuilder(contexto, GasoSmartDatabase::class.java, nombreDb)
+            .addMigrations(GasoSmartDatabase.MIGRACION_4_5, GasoSmartDatabase.MIGRACION_5_6)
+            .build()
+        try {
+            val repositorio = GasolineraRepository(db, descargar = { emptyList() })
+            val datos = repositorio.observarDatos().first()
+            val auto = checkNotNull(datos.vehiculoActivo)
+            assertEquals("Auto de prueba", auto.nombre)
+            assertNull(auto.litrosHabituales)
+            assertEquals(29, datos.visitas.single().gasolineraID)
+            assertTrue(datos.destinos.isEmpty())
+
+            repositorio.guardarVehiculo(auto.copy(litrosHabituales = 25.5))
+            assertEquals(25.5, repositorio.observarDatos().first().vehiculoActivo?.litrosHabituales)
+        } finally {
+            db.close()
+            contexto.deleteDatabase(nombreDb)
+        }
+    }
+
+    @Test
+    fun migraDesdeV5YUsaElCombustibleDelVehiculoActivo() = runBlocking {
+        val contexto = InstrumentationRegistry.getInstrumentation().targetContext
+        val nombreDb = "prueba-migracion-combustible-${UUID.randomUUID()}.db"
+        crearBaseAnterior(contexto, nombreDb, "PL/658/EXP/ES/2015", version = 5)
+        val db = Room.databaseBuilder(contexto, GasoSmartDatabase::class.java, nombreDb)
+            .addMigrations(GasoSmartDatabase.MIGRACION_5_6)
+            .build()
+        try {
+            val repositorio = GasolineraRepository(db, descargar = { emptyList() })
+            val inicial = repositorio.observarDatos().first()
+            val auto = checkNotNull(inicial.vehiculoActivo)
+            assertNull(auto.combustible)
+            assertEquals(25.5, auto.litrosHabituales)
+            assertEquals("Trabajo", inicial.destinoActivo?.nombre)
+            assertEquals("Premium", inicial.combustibleActual)
+
+            repositorio.guardarVehiculo(Vehiculo(
+                nombre = "Camioneta", tipo = "Pick-up / Carga", rendimientoKmPorLitro = 12.0,
+                activo = true, combustible = "Diésel"
+            ))
+            assertEquals("Diésel", repositorio.observarDatos().first().combustibleActual)
+
+            repositorio.guardarVehiculo(auto.copy(combustible = "Regular"))
+            assertEquals("Regular", repositorio.observarDatos().first().combustibleActual)
+
+            for (vehiculo in repositorio.observarDatos().first().vehiculos) repositorio.eliminarVehiculo(vehiculo.id)
+            assertEquals("Premium", repositorio.observarDatos().first().combustibleActual)
+        } finally {
+            db.close()
+            contexto.deleteDatabase(nombreDb)
+        }
+    }
+
+    @Test
     fun migraLosVehiculosYPreferenciasDeV3AlPerfilInicial() = runBlocking {
         val contexto = InstrumentationRegistry.getInstrumentation().targetContext
         val nombreDb = "prueba-perfil-${UUID.randomUUID()}.db"
         crearBaseAnterior(contexto, nombreDb, "PL/658/EXP/ES/2015", version = 3)
         val db = Room.databaseBuilder(contexto, GasoSmartDatabase::class.java, nombreDb)
-            .addMigrations(GasoSmartDatabase.MIGRACION_3_4)
+            .addMigrations(GasoSmartDatabase.MIGRACION_3_4, GasoSmartDatabase.MIGRACION_4_5, GasoSmartDatabase.MIGRACION_5_6)
             .build()
         try {
             val datos = GasolineraRepository(db, descargar = { emptyList() }).observarDatos().first()
@@ -171,6 +234,28 @@ class UbicacionGasolineraTest {
                 db.execSQL(
                     "INSERT INTO preferencias_usuario (id, combustibleHabitual, prioridadBusqueda, radioBusquedaKm, vozAutomatica) " +
                         "VALUES (1, 'Premium', 'Menor distancia', 15.0, 0)"
+                )
+            }
+            if (version >= 4) {
+                db.execSQL("INSERT INTO usuarios (id, alias, activo) VALUES (1, 'Mi perfil', 1)")
+                db.execSQL(
+                    "INSERT INTO vehiculos (nombre, tipo, rendimientoKmPorLitro, activo, usuarioID) " +
+                        "VALUES ('Auto de prueba', 'Auto', 17.0, 1, 1)"
+                )
+                db.execSQL(
+                    "INSERT INTO visitas_gasolinera (usuarioID, gasolineraID, llegadaEn, salidaEn) " +
+                        "VALUES (1, 29, 1000, 1200)"
+                )
+            }
+            if (version == 5) {
+                db.execSQL("UPDATE vehiculos SET litrosHabituales = 25.5")
+                db.execSQL(
+                    "INSERT INTO preferencias_usuario (usuarioID, combustibleHabitual, prioridadBusqueda, radioBusquedaKm, vozAutomatica) " +
+                        "VALUES (1, 'Premium', 'Menor distancia', 15.0, 0)"
+                )
+                db.execSQL(
+                    "INSERT INTO destinos_viaje (usuarioID, nombre, direccion, latitud, longitud, favorito, activo) " +
+                        "VALUES (1, 'Trabajo', 'Oficina', 20.0, -100.0, 1, 1)"
                 )
             }
             db.version = version

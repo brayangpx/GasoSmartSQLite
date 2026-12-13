@@ -21,5 +21,7 @@ data class Vehiculo(
     val tipo: String,
     val rendimientoKmPorLitro: Double,
     val activo: Boolean = false,
-    val usuarioID: Int = 1
+    val usuarioID: Int = 1,
+    val litrosHabituales: Double? = null,
+    val combustible: String? = null
 )

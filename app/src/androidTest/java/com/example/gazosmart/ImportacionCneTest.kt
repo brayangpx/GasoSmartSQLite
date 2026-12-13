@@ -86,21 +86,17 @@ class ImportacionCneTest {
                 val gasolinera = repo.observarDatos().first().gasolineras.single()
                 assertTrue(gasolinera.esDeApi)
 
-                // Las gasolineras de la API no deben poder editarse ni eliminarse manualmente (Sección 2.2)
                 try {
                     repo.guardarGasolinera(gasolinera.copy(nombre = "Editada"))
                     fail("No debía permitir editar manualmente una estación de la API")
                 } catch (_: IllegalArgumentException) {
-                    // Esperado
                 }
                 try {
                     repo.eliminarGasolinera(gasolinera.id)
                     fail("No debía permitir eliminar manualmente una estación de la API")
                 } catch (_: IllegalArgumentException) {
-                    // Esperado
                 }
 
-                // Registro manual con foto opcional, vehículo activo y preferencias
                 repo.guardarGasolinera(
                     Gasolinera(
                         nombre = "Manual Usuario",

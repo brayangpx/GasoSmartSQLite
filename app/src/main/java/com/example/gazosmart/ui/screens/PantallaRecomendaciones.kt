@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MyLocation
@@ -25,7 +24,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,11 +35,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.gazosmart.CoordenadaUsuario
-import com.example.gazosmart.abrirRutaGoogleMaps
+import com.example.gazosmart.MENOR_COSTO_TOTAL
+import com.example.gazosmart.ResumenVisitasEstacion
 import com.example.gazosmart.distanciaEstacionKm
+import com.example.gazosmart.model.DestinoViaje
 import com.example.gazosmart.model.EvaluacionServicio
 import com.example.gazosmart.model.Gasolinera
 import com.example.gazosmart.model.PreferenciasUsuario
@@ -54,13 +53,16 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PantallaRecomendaciones(
+internal fun PantallaRecomendaciones(
     listaGasolineras: List<Gasolinera>,
     listaEvaluaciones: List<EvaluacionServicio>,
     listaReportes: List<ReporteSaturacion>,
     preferencias: PreferenciasUsuario = PreferenciasUsuario(),
+    combustibleHabitual: String = preferencias.combustibleHabitual,
     vehiculoActivo: Vehiculo? = null,
     ubicacionUsuario: CoordenadaUsuario? = null,
+    destinoActivo: DestinoViaje? = null,
+    resumenesVisitas: Map<Int, ResumenVisitasEstacion> = emptyMap(),
     estacionHablandoId: Int? = null,
     onUbicacionActualizada: (CoordenadaUsuario) -> Unit = {},
     onPlaticarEstacion: (Gasolinera) -> Unit = {},
@@ -72,29 +74,18 @@ fun PantallaRecomendaciones(
     var criterio by rememberSaveable(preferencias.prioridadBusqueda) {
         mutableStateOf(preferencias.prioridadBusqueda)
     }
-    var combustible by rememberSaveable(preferencias.combustibleHabitual) {
-        mutableStateOf(preferencias.combustibleHabitual)
-    }
-    var litros by rememberSaveable { mutableStateOf("20") }
-    var rendimiento by rememberSaveable(vehiculoActivo?.id, vehiculoActivo?.rendimientoKmPorLitro) {
-        mutableStateOf(vehiculoActivo?.rendimientoKmPorLitro?.toString() ?: "")
+    var combustible by rememberSaveable(combustibleHabitual) {
+        mutableStateOf(combustibleHabitual)
     }
     var mostrarResultado by rememberSaveable { mutableStateOf(true) }
     var buscandoGps by remember { mutableStateOf(false) }
 
     val enfoque = LocalFocusManager.current
-    val compararDesvios = criterio == "Menor costo total"
-    val cantidadLitros = litros.replace(',', '.').toDoubleOrNull() ?: 0.0
-    val kilometrosPorLitro = rendimiento.replace(',', '.').toDoubleOrNull() ?: 0.0
-    val errorLitros = mostrarResultado && compararDesvios &&
-        (!cantidadLitros.isFinite() || cantidadLitros <= 0)
-    val errorRendimiento = mostrarResultado && compararDesvios &&
-        (!kilometrosPorLitro.isFinite() || kilometrosPorLitro <= 0)
 
     val opciones = listOf(
         "Menor precio" to "Menor precio",
         "Menor distancia" to "Menor distancia",
-        "Menor costo total" to "Carga + traslado",
+        MENOR_COSTO_TOTAL to "Menor costo total",
         "Mejor atención" to "Mejor atención",
         "Menor espera" to "Menor espera"
     )
@@ -129,7 +120,7 @@ fun PantallaRecomendaciones(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Card(modifier = Modifier.fillMaxWidth()) {
+        if (criterio != MENOR_COSTO_TOTAL) Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     if (ubicacionUsuario != null) {
@@ -179,10 +170,9 @@ fun PantallaRecomendaciones(
                     )
                 }
             }
-            Text(
+            if (criterio != MENOR_COSTO_TOTAL) Text(
                 when (criterio) {
                     "Menor distancia" -> "Recomienda la gasolinera más cercana a tu ubicación con el combustible elegido."
-                    "Menor costo total" -> "Suma el costo de la carga y el combustible gastado en ir y volver."
                     "Mejor atención" -> "Usa las evaluaciones guardadas en este teléfono."
                     "Menor espera" -> "Usa los reportes recientes de espera guardados en este teléfono."
                     else -> "Busca el precio más bajo dentro de tu zona cercana (${preferencias.radioBusquedaKm.toInt()} km)."
@@ -191,40 +181,25 @@ fun PantallaRecomendaciones(
             )
         }
 
+        if (criterio == MENOR_COSTO_TOTAL) {
+            PanelCostoPorCarretera(
+                gasolineras = listaGasolineras,
+                preferencias = preferencias,
+                combustible = combustible,
+                onCambiarCombustible = { combustible = it },
+                vehiculoActivo = vehiculoActivo,
+                ubicacionUsuario = ubicacionUsuario,
+                destinoActivo = destinoActivo,
+                resumenesVisitas = resumenesVisitas,
+                onUbicacionActualizada = onUbicacionActualizada,
+                onVerDetalle = onVerDetalle
+            )
+            return@Column
+        }
+
         Column {
             Text("Combustible", style = MaterialTheme.typography.labelLarge)
             SelectorCombustible(combustible) { combustible = it }
-        }
-
-        if (compararDesvios) {
-            OutlinedTextField(
-                value = litros,
-                onValueChange = { litros = it },
-                label = { Text("Litros a cargar") },
-                singleLine = true,
-                isError = errorLitros,
-                supportingText = if (errorLitros) {
-                    { Text("Ingresa una cantidad mayor que cero.") }
-                } else null,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = rendimiento,
-                onValueChange = { rendimiento = it },
-                label = { Text("Rendimiento (km/L)") },
-                singleLine = true,
-                isError = errorRendimiento,
-                supportingText = {
-                    Text(
-                        if (errorRendimiento) "Ingresa un rendimiento mayor que cero."
-                        else if (vehiculoActivo != null) "Cargado de tu vehículo activo (${vehiculoActivo.nombre})."
-                        else "Cuántos kilómetros recorre tu auto con un litro."
-                    )
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth()
-            )
         }
 
         Button(
@@ -235,27 +210,30 @@ fun PantallaRecomendaciones(
             modifier = Modifier.fillMaxWidth()
         ) { Text("Actualizar recomendación") }
 
-        if (mostrarResultado && !errorLitros && !errorRendimiento) {
+        if (mostrarResultado) {
             val recomendacion = obtenerRecomendacion(
                 lista = listaGasolineras,
                 evaluaciones = listaEvaluaciones,
                 reportes = listaReportes,
                 criterio = criterio,
                 combustible = combustible,
-                litros = cantidadLitros,
-                rendimiento = kilometrosPorLitro,
+                litros = 0.0,
+                rendimiento = 0.0,
                 latUsuario = ubicacionUsuario?.latitud,
                 lonUsuario = ubicacionUsuario?.longitud,
                 radioBusquedaKm = preferencias.radioBusquedaKm
             )
             if (recomendacion == null) {
+                val sinResultadosCerca = ubicacionUsuario != null && criterio in listOf("Menor distancia", "Menor precio")
                 Text(
-                    when (criterio) {
+                    if (sinResultadosCerca) {
+                        "No hay estaciones con precio de $combustible dentro del radio configurado. " +
+                            "Puedes cambiarlo en Perfiles y vehículos."
+                    } else when (criterio) {
                         "Menor distancia" -> "Activa tu ubicación GPS o registra coordenadas para calcular la más cercana."
-                        "Menor costo total" -> "Activa tu GPS o registra un desvío y vehículo activo para comparar el costo total."
                         "Mejor atención" -> "No hay evaluaciones para estaciones activas con $combustible."
                         "Menor espera" -> "No hay reportes recientes para estaciones activas con $combustible."
-                        else -> "No hay precios de $combustible para estaciones activas. Descarga precios en el Catálogo."
+                        else -> "No hay precios de $combustible para estaciones activas. Descarga precios en Gasolineras."
                     }
                 )
             } else {
@@ -277,6 +255,7 @@ fun PantallaRecomendaciones(
                         Text(principal.nombre, style = MaterialTheme.typography.titleLarge)
                         Text(recomendacion.explicacion, style = MaterialTheme.typography.bodyMedium)
                         PreciosEstacion(principal, combustibleDestacado = combustible)
+                        TiempoPersonalEstacion(resumenesVisitas[principal.id])
 
                         ResumenTrasladoVehiculo(
                             gasolinera = principal,
@@ -294,8 +273,9 @@ fun PantallaRecomendaciones(
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        BotonIrGoogleMaps(
-                            onClick = { abrirRutaGoogleMaps(contexto, principal) },
+                        BotonComenzarRecorrido(
+                            gasolinera = principal,
+                            usuarioID = preferencias.usuarioID,
                             modifier = Modifier.fillMaxWidth()
                         )
 

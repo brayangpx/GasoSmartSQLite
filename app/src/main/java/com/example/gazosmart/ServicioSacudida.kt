@@ -53,7 +53,6 @@ internal class ServicioSacudida : Service() {
         }
 
         if (!acelerometro.isWakeUpSensor) {
-            // Los acelerómetros sin wake-up dejan de entregar eventos si la CPU se suspende.
             val energia = getSystemService(PowerManager::class.java)
             bloqueoCpu = energia?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:sacudida")
             bloqueoCpu?.acquire()

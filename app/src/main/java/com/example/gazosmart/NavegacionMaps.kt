@@ -5,17 +5,22 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import com.example.gazosmart.model.DestinoViaje
 import com.example.gazosmart.model.Gasolinera
 
-fun abrirRutaGoogleMaps(contexto: Context, gasolinera: Gasolinera): Boolean {
+fun abrirRutaGoogleMaps(
+    contexto: Context,
+    gasolinera: Gasolinera,
+    usuarioID: Int,
+    destinoViaje: DestinoViaje? = null
+): Boolean {
     val lat = gasolinera.latitud
     val lon = gasolinera.longitud
-    val destinoNavegacion: String
-    val destinoWeb: String
+    val tieneCoordenadas = lat != null && lon != null && validarCoordenadas(lat, lon)
+    val destino: String
 
-    if (lat != null && lon != null) {
-        destinoNavegacion = "$lat,$lon"
-        destinoWeb = "$lat,$lon"
+    if (tieneCoordenadas) {
+        destino = "$lat,$lon"
     } else {
         val textoDireccion = listOf(
             gasolinera.nombre,
@@ -27,27 +32,36 @@ fun abrirRutaGoogleMaps(contexto: Context, gasolinera: Gasolinera): Boolean {
             Toast.makeText(contexto, "Esta estación no tiene ubicación registrada", Toast.LENGTH_SHORT).show()
             return false
         }
-        val codificado = Uri.encode(textoDireccion)
-        destinoNavegacion = codificado
-        destinoWeb = codificado
+        destino = Uri.encode(textoDireccion)
     }
 
-    // 1. Intentar navegación directa en la app oficial de Google Maps
+    val rutaConParada = destinoViaje?.let {
+        Uri.parse("https://www.google.com/maps/dir/").buildUpon()
+            .appendQueryParameter("api", "1")
+            .appendQueryParameter("destination", "${it.latitud},${it.longitud}")
+            .appendQueryParameter("waypoints", Uri.decode(destino))
+            .appendQueryParameter("travelmode", "driving")
+            .appendQueryParameter("dir_action", "navigate")
+            .build()
+    }
+
     val intentGoogleMaps = Intent(
         Intent.ACTION_VIEW,
-        Uri.parse("google.navigation:q=$destinoNavegacion&mode=d")
+        rutaConParada ?: Uri.parse("google.navigation:q=$destino&mode=d")
     ).apply {
         setPackage("com.google.android.apps.maps")
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
+    val deteccionIniciada = tieneCoordenadas &&
+        ServicioVisitaAutomatica.iniciar(contexto, usuarioID, gasolinera.id)
+    val cronometroIniciado = ServicioCronometroMaps.abrir(contexto, usuarioID, gasolinera)
     try {
         contexto.startActivity(intentGoogleMaps)
         return true
     } catch (_: ActivityNotFoundException) {
-        // 2. Respaldo universal (abre Google Maps en navegador u otra app de mapas instalada)
-        val urlRespaldo = Uri.parse(
-            "https://www.google.com/maps/dir/?api=1&destination=$destinoWeb&travelmode=driving&dir_action=navigate"
+        val urlRespaldo = rutaConParada ?: Uri.parse(
+            "https://www.google.com/maps/dir/?api=1&destination=$destino&travelmode=driving&dir_action=navigate"
         )
         val intentWeb = Intent(Intent.ACTION_VIEW, urlRespaldo).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -56,6 +70,8 @@ fun abrirRutaGoogleMaps(contexto: Context, gasolinera: Gasolinera): Boolean {
             contexto.startActivity(intentWeb)
             true
         } catch (_: ActivityNotFoundException) {
+            if (deteccionIniciada) ServicioVisitaAutomatica.cancelarRuta(contexto, usuarioID, gasolinera.id)
+            if (cronometroIniciado) ServicioCronometroMaps.cerrar(contexto)
             Toast.makeText(
                 contexto,
                 "No se encontró Google Maps ni un navegador para abrir la ruta",

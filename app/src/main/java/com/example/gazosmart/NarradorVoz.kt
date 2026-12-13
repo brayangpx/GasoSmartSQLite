@@ -276,7 +276,6 @@ class NarradorVoz(contexto: Context) {
                 .build()
         )
 
-        // Solo aceptamos idiomas españoles realmente instalados con datos de voz presentes
         val idiomasEspanol = listOf(
             Locale.forLanguageTag("es-MX"),
             Locale.forLanguageTag("es-US"),
@@ -363,7 +362,6 @@ class NarradorVoz(contexto: Context) {
                 putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
             }
             hablando = true
-            // Si el motor nativo del teléfono no empieza a emitir audio en 850 ms, entra el respaldo MediaPlayer
             val vigilante = Runnable {
                 Log.w("GazoSmartTTS", "TTS nativo no inició a tiempo; activando voz por MediaPlayer")
                 espanolNativoDisponible = false

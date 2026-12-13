@@ -2,6 +2,8 @@ package com.example.gazosmart.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,31 +26,39 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.gazosmart.CoordenadaUsuario
-import com.example.gazosmart.abrirRutaGoogleMaps
+import com.example.gazosmart.ResumenVisitasEstacion
+import com.example.gazosmart.combustiblesDisponibles
+import com.example.gazosmart.costoCarga
 import com.example.gazosmart.distanciaEstacionKm
+import com.example.gazosmart.duracionRegistradaMs
+import com.example.gazosmart.formatoTiempoEstacion
 import com.example.gazosmart.model.Gasolinera
 import com.example.gazosmart.model.Vehiculo
 import com.example.gazosmart.model.VisitaGasolinera
 import com.example.gazosmart.precioCombustible
+import com.example.gazosmart.validarLitrosHabituales
 import kotlinx.coroutines.delay
 import java.text.DateFormat
+import java.text.NumberFormat
 import java.util.Date
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PantallaDetalle(
+internal fun PantallaDetalle(
     gasolinera: Gasolinera,
+    usuarioID: Int,
     guardando: Boolean,
     combustibleHabitual: String = "Regular",
     vehiculoActivo: Vehiculo? = null,
     ubicacionUsuario: CoordenadaUsuario? = null,
     visitaActiva: VisitaGasolinera?,
     visitasRecientes: List<VisitaGasolinera>,
+    resumenVisitas: ResumenVisitasEstacion? = null,
     onLlegar: () -> Unit,
     onSalir: (Long) -> Unit,
     onVerVisitaActiva: () -> Unit,
@@ -56,9 +66,10 @@ fun PantallaDetalle(
     onPlaticar: () -> Unit = {},
     onEditar: () -> Unit,
     onCalcular: () -> Unit,
+    onReportar: () -> Unit,
+    onEvaluar: () -> Unit,
     onEliminar: () -> Unit
 ) {
-    val contexto = LocalContext.current
     var confirmarEliminar by rememberSaveable(gasolinera.id) { mutableStateOf(false) }
     val puedeCalcular = gasolinera.activa &&
         combustiblesDisponibles.any { precioCombustible(gasolinera, it) != null }
@@ -86,42 +97,16 @@ fun PantallaDetalle(
             )
         }
 
-        FotoEstacionVista(fotoUri = gasolinera.fotoUri, altura = 200.dp)
-
-        // Acciones rápidas pensadas para el conductor: escuchar en voz alta e ir con Google Maps
-        BotonPlaticarConductor(
-            hablandoEstaEstacion = hablandoEstaEstacion,
-            onClick = onPlaticar,
-            textoEscuchar = "Escuchar información de la gasolinera",
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        BotonIrGoogleMaps(
-            onClick = { abrirRutaGoogleMaps(contexto, gasolinera) },
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        RegistroVisita(
-            visitaActiva = visitaActiva,
-            esEstaGasolinera = visitaActiva?.gasolineraID == gasolinera.id,
-            visitasRecientes = visitasRecientes,
-            guardando = guardando,
-            onLlegar = onLlegar,
-            onSalir = onSalir,
-            onVerVisitaActiva = onVerVisitaActiva
-        )
-
-        ResumenTrasladoVehiculo(
-            gasolinera = gasolinera,
-            distanciaKm = distanciaActualKm,
-            vehiculoActivo = vehiculoActivo,
-            combustiblePreferido = combustibleHabitual
-        )
-
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Precios guardados", style = MaterialTheme.typography.titleMedium)
                 PreciosEstacion(gasolinera, combustibleDestacado = combustibleHabitual)
+                val precio = precioCombustible(gasolinera, combustibleHabitual)
+                val litros = vehiculoActivo?.litrosHabituales?.takeIf(::validarLitrosHabituales)
+                if (precio != null && litros != null) {
+                    val cantidad = remember { NumberFormat.getNumberInstance() }.format(litros)
+                    Text("Carga de $cantidad L de $combustibleHabitual: ${importeMxn(costoCarga(litros, precio))} MXN aprox.")
+                }
                 val origen = origenPrecio(gasolinera)
                 val fechaConsulta = gasolinera.fechaConsulta
                 val referencia = if (fechaConsulta == null) {
@@ -134,14 +119,28 @@ fun PantallaDetalle(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                TiempoPersonalEstacion(resumenVisitas)
             }
         }
+
+        ResumenTrasladoVehiculo(
+            gasolinera = gasolinera,
+            distanciaKm = distanciaActualKm,
+            vehiculoActivo = vehiculoActivo,
+            combustiblePreferido = combustibleHabitual
+        )
+
+        BotonComenzarRecorrido(
+            gasolinera = gasolinera,
+            usuarioID = usuarioID,
+            modifier = Modifier.fillMaxWidth()
+        )
 
         OutlinedButton(
             onClick = onCalcular,
             enabled = puedeCalcular && !guardando,
             modifier = Modifier.fillMaxWidth()
-        ) { Text("Calcular costo de carga") }
+        ) { Text("Calcular carga y traslado") }
         if (!puedeCalcular) {
             Text(
                 if (gasolinera.activa) "Agrega o actualiza los precios para calcular una carga."
@@ -149,6 +148,30 @@ fun PantallaDetalle(
                 style = MaterialTheme.typography.bodySmall
             )
         }
+
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onReportar) { Text("Reportar fila") }
+            OutlinedButton(onClick = onEvaluar) { Text("Evaluar servicio") }
+        }
+
+        RegistroVisita(
+            visitaActiva = visitaActiva,
+            esEstaGasolinera = visitaActiva?.gasolineraID == gasolinera.id,
+            visitasRecientes = visitasRecientes,
+            guardando = guardando,
+            onLlegar = onLlegar,
+            onSalir = onSalir,
+            onVerVisitaActiva = onVerVisitaActiva
+        )
+
+        if (gasolinera.fotoUri != null) FotoEstacionVista(fotoUri = gasolinera.fotoUri, altura = 200.dp)
+
+        BotonPlaticarConductor(
+            hablandoEstaEstacion = hablandoEstaEstacion,
+            onClick = onPlaticar,
+            textoEscuchar = "Escuchar información de la gasolinera",
+            modifier = Modifier.fillMaxWidth()
+        )
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Datos de la estación", style = MaterialTheme.typography.titleMedium)
@@ -240,13 +263,15 @@ private fun RegistroVisita(
                     OutlinedButton(onClick = onVerVisitaActiva) { Text("Ver visita en curso") }
                 }
             }
+            PermitirCronometroEnMaps()
             if (visitasRecientes.isNotEmpty()) {
                 val formato = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
                 Text("Visitas recientes", style = MaterialTheme.typography.titleSmall)
-                for (visita in visitasRecientes) {
+                for ((indice, visita) in visitasRecientes.withIndex()) {
+                    val duracion = visita.duracionRegistradaMs ?: continue
                     val fecha = formato.format(Date(visita.llegadaEn))
-                    val duracion = formatoDuracion(visita.duracionMs(checkNotNull(visita.salidaEn)))
-                    Text("$fecha · $duracion", style = MaterialTheme.typography.bodyMedium)
+                    val etiqueta = if (indice == 0) "Última visita · " else ""
+                    Text("$etiqueta$fecha · ${formatoTiempoEstacion(duracion)}", style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }

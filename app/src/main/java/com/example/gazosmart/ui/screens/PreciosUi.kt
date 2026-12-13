@@ -1,5 +1,8 @@
 package com.example.gazosmart.ui.screens
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,25 +34,31 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.gazosmart.EstadisticasPrecios
+import com.example.gazosmart.abrirRutaGoogleMaps
 import com.example.gazosmart.cargarFotoEstacion
+import com.example.gazosmart.combustiblesDisponibles
 import com.example.gazosmart.estimarTraslado
+import com.example.gazosmart.model.DestinoViaje
 import com.example.gazosmart.model.Gasolinera
 import com.example.gazosmart.model.Vehiculo
 import com.example.gazosmart.precioCombustible
+import com.example.gazosmart.tieneUbicacionPrecisa
+import com.example.gazosmart.validarCoordenadas
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
-internal val combustiblesDisponibles = listOf("Regular", "Premium", "Diésel")
 private val localeMexico = Locale.forLanguageTag("es-MX")
 
 internal fun importeMxn(valor: Double): String = String.format(localeMexico, "$%,.2f", valor)
@@ -147,7 +156,7 @@ internal fun ResumenTrasladoVehiculo(
                 )
                 Spacer(Modifier.width(6.dp))
                 val etiquetaDist = if (distanciaKm != null) {
-                    "Distancia estimada: ${String.format(localeMexico, "%.1f", distanciaKm)} km"
+                    "Distancia en línea recta: ${String.format(localeMexico, "%.1f", distanciaKm)} km"
                 } else {
                     "Desvío registrado: ${String.format(localeMexico, "%.1f", distanciaUsada)} km"
                 }
@@ -168,7 +177,7 @@ internal fun ResumenTrasladoVehiculo(
                 )
             } else {
                 Text(
-                    "Selecciona un vehículo activo en Vehículos y ajustes para ver cuánto gastarás en llegar.",
+                    "Configura un vehículo para estimar el costo de llegar.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -196,29 +205,51 @@ internal fun BotonPlaticarConductor(
 }
 
 @Composable
-internal fun BotonIrGoogleMaps(
-    onClick: () -> Unit,
+internal fun BotonComenzarRecorrido(
+    gasolinera: Gasolinera,
+    usuarioID: Int,
     modifier: Modifier = Modifier,
-    texto: String = "Abrir ruta en Google Maps"
+    destinoViaje: DestinoViaje? = null
 ) {
-    Button(onClick = onClick, modifier = modifier) {
-        Icon(
-            imageVector = Icons.Default.Navigation,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(texto)
+    val contexto = LocalContext.current
+    key(usuarioID, gasolinera.id, destinoViaje?.id) {
+        fun abrirRuta() {
+            abrirRutaGoogleMaps(contexto, gasolinera, usuarioID, destinoViaje)
+        }
+        val solicitarUbicacion = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions()
+        ) { abrirRuta() }
+        Button(
+            modifier = modifier,
+            onClick = {
+                if (validarCoordenadas(gasolinera.latitud, gasolinera.longitud) && !tieneUbicacionPrecisa(contexto)) {
+                    solicitarUbicacion.launch(
+                        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                    )
+                } else {
+                    abrirRuta()
+                }
+            }
+        ) {
+            Icon(
+                imageVector = Icons.Default.Navigation,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text("Ir con Google Maps")
+        }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun SelectorCombustible(seleccionado: String, onSeleccionar: (String) -> Unit) {
+internal fun SelectorCombustible(seleccionado: String, habilitado: Boolean = true, onSeleccionar: (String) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (opcion in combustiblesDisponibles) {
             FilterChip(
                 selected = opcion == seleccionado,
+                enabled = habilitado,
                 onClick = { onSeleccionar(opcion) },
                 label = { Text(opcion) }
             )
@@ -244,11 +275,13 @@ internal fun ResumenPrecios(datos: EstadisticasPrecios) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PreciosEstacion(gasolinera: Gasolinera, combustibleDestacado: String? = null) {
-    val regular = gasolinera.precioRegular
-    val premium = gasolinera.precioPremium
-    val diesel = gasolinera.precioDiesel
+    val precios = listOfNotNull(
+        gasolinera.precioRegular?.let { "Regular" to it },
+        gasolinera.precioPremium?.let { "Premium" to it },
+        gasolinera.precioDiesel?.let { "Diésel" to it }
+    ).sortedBy { (combustible, _) -> combustible != combustibleDestacado }
 
-    if (regular == null && premium == null && diesel == null) {
+    if (precios.isEmpty()) {
         Text("Sin precios guardados", style = MaterialTheme.typography.bodyMedium)
     } else {
         FlowRow(
@@ -256,25 +289,11 @@ internal fun PreciosEstacion(gasolinera: Gasolinera, combustibleDestacado: Strin
             horizontalArrangement = Arrangement.spacedBy(20.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (regular != null) {
+            for ((combustible, precio) in precios) {
                 PrecioPorLitro(
-                    etiqueta = if (combustibleDestacado == "Regular") "Regular ★" else "Regular",
-                    precio = regular,
-                    destacar = true
-                )
-            }
-            if (premium != null) {
-                PrecioPorLitro(
-                    etiqueta = if (combustibleDestacado == "Premium") "Premium ★" else "Premium",
-                    precio = premium,
-                    destacar = true
-                )
-            }
-            if (diesel != null) {
-                PrecioPorLitro(
-                    etiqueta = if (combustibleDestacado == "Diésel") "Diésel ★" else "Diésel",
-                    precio = diesel,
-                    destacar = true
+                    etiqueta = combustible,
+                    precio = precio,
+                    destacar = combustibleDestacado == null || combustible == combustibleDestacado
                 )
             }
         }

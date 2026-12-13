@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.gazosmart.CoordenadaUsuario
 import com.example.gazosmart.coincideFiltros
+import com.example.gazosmart.combustiblesDisponibles
 import com.example.gazosmart.distanciaEstacionKm
 import com.example.gazosmart.esReporteReciente
 import com.example.gazosmart.model.EvaluacionServicio
@@ -199,7 +200,7 @@ fun PantallaCatalogo(
                     }
                     if (!catalogoVacio) {
                         TextButton(onClick = onActualizar, enabled = !actualizando) {
-                            Text("Actualizar API CNE")
+                            Text("Actualizar precios")
                         }
                     }
                     TextButton(onClick = onRegistrar) {
@@ -237,7 +238,7 @@ fun PantallaCatalogo(
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Todavía no hay estaciones guardadas", style = MaterialTheme.typography.titleMedium)
                         Button(onClick = onActualizar) {
-                            Text(if (errorActualizacion) "Reintentar consulta" else "Descargar gasolineras de la CNE")
+                            Text(if (errorActualizacion) "Reintentar descarga" else "Descargar precios")
                         }
                         TextButton(onClick = onRegistrar) { Text("Registrar gasolinera manualmente") }
                     }
